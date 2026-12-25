@@ -181,7 +181,11 @@ def judge(engine, session):
             ):
                 raw = candidate
                 evidence_repaired = not invalid_judge_evidence(raw, session)
-            warnings.append("评分证据已自动修正一次，展示内容仍经原文核验。")
+            warnings.append(
+                "评分证据已重新生成一次，引用通过原文核验。"
+                if evidence_repaired
+                else "已重新评审一次，仍有引文无法核对，仅保留有效部分。"
+            )
         except ModelError:
             warnings.append("评分证据修正未完成，已按原文核验结果保留有效部分。")
     for score in raw["scores"] + raw["topics"]:

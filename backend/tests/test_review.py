@@ -50,7 +50,8 @@ def test_model_scores_use_fixed_weights_and_verified_quotes(client, monkeypatch)
     result = judge(client.app.state.engine, s)
     assert result["total_score"] is None and result["covered_weight"] == 50
     assert result["scores"][0]["score"] is None and result["strengths"] == []
-    assert result["warnings"]
+    assert not result["evidence_repaired"]
+    assert any("仍有引文无法核对" in warning for warning in result["warnings"])
 
 
 def test_judge_repairs_nonliteral_quotes_before_discarding_scores(client, monkeypatch):
@@ -89,6 +90,7 @@ def test_judge_repairs_nonliteral_quotes_before_discarding_scores(client, monkey
     assert len(judge_contexts) == 2
     assert judge_contexts[1]["evidence_corrections"]
     assert result["evidence_repaired"]
+    assert any("引用通过原文核验" in warning for warning in result["warnings"])
 
 
 def test_judge_rejects_duplicate_dimensions_and_unasked_topics(client, monkeypatch):
