@@ -175,13 +175,16 @@ def demo_decision(engine, session):
                 text=f"结合你在「{target['title']}」中的工作，{first['text']}",
             )
     session["_step_tool_events"] = tools.events
+    closes = current is not None and action != "ask_followup"
     return {
         "action": action,
         "topic_id": target["id"],
-        "reason": "演示规则继续核实细节。"
-        if action == "ask_followup"
-        else "演示主题达到轮次阈值，转向其他主题或结束。",
-        "closure": None if action == "ask_followup" else "no_progress",
+        "reason": "从第一条项目经历开始，核对实际负责的部分。"
+        if not current
+        else "演示主题达到轮次阈值，转向其他主题或结束。"
+        if closes
+        else "演示规则继续核实细节。",
+        "closure": "no_progress" if closes else None,
         "question": question,
         "progress": progress,
     }

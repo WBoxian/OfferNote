@@ -255,6 +255,44 @@
 .agent-decision-list {
   padding: 0 26px 26px;
 }
+.decision-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.decision-metrics div {
+  background: #f6f7fc;
+  border-radius: 10px;
+  padding: 14px;
+}
+.decision-metrics dt,
+.decision-details {
+  font-size: 13px;
+  color: #5c647e;
+}
+.decision-metrics dd {
+  margin: 6px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.agent-decision-list article > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decision-details summary {
+  margin-top: 9px;
+  cursor: pointer;
+  color: #504cbd;
+}
+.decision-details div {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-left: 2px solid #dcd9ff;
+}
 .agent-decision-list article {
   display: flex;
   gap: 15px;

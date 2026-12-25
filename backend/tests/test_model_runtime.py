@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import ModelConfigInput, save_config
 from app.engine import Engine, ModelError
+from app.pricing import BASE_URL, MODEL, BILLION, charge
 from app.main import create_app
 from app.schemas import AnalysisOutput
 from app import demo
@@ -112,6 +113,37 @@ def test_usage_counts_tool_rounds_retries_and_truncation():
     finally:
         end_call(state, token)
     assert CURRENT_CALL.get() is None
+
+
+@pytest.mark.parametrize(
+    "url,model,cached,price",
+    [
+        (BASE_URL, MODEL, 8, charge(20, 12, 40) / BILLION),
+        (BASE_URL, MODEL, 11, None),
+        (BASE_URL, MODEL, None, None),
+        (BASE_URL, "other", 4, None),
+        ("https://example.test/v1", MODEL, 4, None),
+    ],
+)
+def test_estimate_requires_known_model_and_complete_cache_usage(
+    url, model, cached, price
+):
+    state, token = begin_call({"MODEL": model, "BASE_URL": url})
+    try:
+        first, last = response(), response()
+        first.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=4)
+        last.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=cached)
+        llm = instrument(fake_llm(iter([first, last])))
+        for _ in range(2):
+            llm._client.chat.completions.create()
+        data = public_usage(state)
+        assert data["usage_complete"] and data["model_requests"] == 2
+        assert data["estimated_usd"] == price
+        assert data["cached_input_tokens"] == (
+            None if cached in (None, 11) else cached + 4
+        )
+    finally:
+        end_call(state, token)
 
 
 def test_missing_usage_is_not_zero():

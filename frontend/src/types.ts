@@ -172,6 +172,9 @@ export interface RunEvent {
   input_chars: number
   tokens: null | number
   input_tokens?: number | null
+  cached_input_tokens?: number | null
+  estimated_usd?: number | null
+  model_requests?: number
   output_tokens?: number | null
   usage_complete?: boolean
   repairs?: number

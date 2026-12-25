@@ -1,8 +1,32 @@
 """按一次业务调用归集普通响应和流式响应的最终用量，不保存提示词或回答正文。"""
 
 from contextvars import ContextVar
+from .pricing import standard_estimate
 
 CURRENT_CALL = ContextVar("offernote_model_call", default=None)
+
+
+def reported_usage(usage):
+    fields = ("prompt_tokens", "completion_tokens", "total_tokens")
+    values = tuple(getattr(usage, field, None) for field in fields)
+    if not all(type(value) is int and value >= 0 for value in values):
+        return None
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached = getattr(details, "cached_tokens", None)
+    if type(cached) is not int or not 0 <= cached <= values[0]:
+        cached = None
+    return (*values, cached)
+
+
+def replace_usage(state, sample, previous=None):
+    if previous is None:
+        state["reported"] += 1
+    names = ("input_tokens", "output_tokens", "tokens", "cached_input_tokens")
+    for name, value, old in zip(names, sample, previous or (0, 0, 0, 0)):
+        state[name] += (value or 0) - (old or 0)
+    state["cache_reports"] += int(sample[3] is not None) - int(
+        previous is not None and previous[3] is not None
+    )
 
 
 def instrument(llm):
@@ -18,16 +42,10 @@ def instrument(llm):
         if kwargs.get("stream"):
             return tracked_stream(response, state)
         if state is not None:
-            usage = response.usage
             state["responses"] += 1
-            if usage is not None and all(
-                type(getattr(usage, field, None)) is int and getattr(usage, field) >= 0
-                for field in ("prompt_tokens", "completion_tokens", "total_tokens")
-            ):
-                state["reported"] += 1
-                state["input_tokens"] += usage.prompt_tokens
-                state["output_tokens"] += usage.completion_tokens
-                state["tokens"] += usage.total_tokens
+            sample = reported_usage(response.usage)
+            if sample:
+                replace_usage(state, sample)
             state["finish_reason"] = response.choices[0].finish_reason
         choice = response.choices[0]
         if choice.finish_reason == "length":
@@ -50,6 +68,8 @@ def begin_call(config):
         "responses": 0,
         "reported": 0,
         "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_reports": 0,
         "output_tokens": 0,
         "tokens": 0,
         "finish_reason": None,
@@ -60,13 +80,25 @@ def begin_call(config):
 
 
 def public_usage(state):
+    complete = (
+        state["requests"] > 0
+        and state["reported"] == state["requests"]
+        and not state.get("stream_incomplete", False)
+    )
+    cached = (
+        state["cached_input_tokens"]
+        if complete and state["cache_reports"] == state["requests"]
+        else None
+    )
     return {
         "tokens": state["tokens"] if state["reported"] else None,
         "input_tokens": state["input_tokens"] if state["reported"] else None,
         "output_tokens": state["output_tokens"] if state["reported"] else None,
-        "usage_complete": state["requests"] > 0
-        and state["reported"] == state["requests"]
-        and not state.get("stream_incomplete", False),
+        "usage_complete": complete,
+        "cached_input_tokens": cached,
+        "estimated_usd": standard_estimate(
+            state["config"], state["input_tokens"], cached, state["output_tokens"]
+        ),
         "model_requests": state["requests"],
         "finish_reason": state["finish_reason"],
         "repairs": state["repairs"],
@@ -93,17 +125,9 @@ def tracked_stream(response, state):
         for chunk in response:
             usage = getattr(chunk, "usage", None)
             if state is not None and usage is not None:
-                fields = ("prompt_tokens", "completion_tokens", "total_tokens")
-                values = tuple(getattr(usage, field, None) for field in fields)
-                if all(type(value) is int and value >= 0 for value in values):
-                    if snapshot is None:
-                        state["reported"] += 1
-                    for name, value, old in zip(
-                        ("input_tokens", "output_tokens", "tokens"),
-                        values,
-                        snapshot or (0, 0, 0),
-                    ):
-                        state[name] += value - old
+                values = reported_usage(usage)
+                if values:
+                    replace_usage(state, values, snapshot)
                     snapshot = values
                     final_usage = bool(
                         finish_reason

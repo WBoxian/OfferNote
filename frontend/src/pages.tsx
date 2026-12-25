@@ -194,6 +194,7 @@ export function ActivityPage() {
     }
   }, [w?.id, w?.revision])
   if (!w) return null
+  const priced = events.filter((e) => e.estimated_usd != null)
   const stage: Record<string, string> = {
     analysis: '经历与岗位证据分析',
     questions: '面试问题规划',
@@ -210,7 +211,7 @@ export function ActivityPage() {
       <PageHeading
         eyebrow="EVERY STEP, TRACEABLE"
         title="查看模型调用与消耗。"
-        description="仅展示有 Token 消耗的模型调用；已发起但用量未知的请求保留标记。"
+        description="按业务步骤汇总模型请求，保留未返回用量的记录。"
       >
         <Button
           disabled={!!busy}
@@ -237,8 +238,15 @@ export function ActivityPage() {
               : '暂无已返回用量'}
         </strong>
         <span>
-          最近 100 条模型消耗记录的已返回用量，包含调用内的工具往返和格式修正；输出包含推理
-          Token。缺失用量不估算。
+          统计最近 100 条记录，包含工具往返、格式修正与推理用量。缺失用量不估算。
+          {priced.length > 0 && (
+            <>
+              <br />
+              其中 {priced.length} 条可估价，按 GPT-5.3-Codex 标准价合计约
+              {' $' + priced.reduce((sum, e) => sum + (e.estimated_usd ?? 0), 0).toFixed(4)}
+              ，以服务商账单为准。
+            </>
+          )}
         </span>
       </div>
       <Panel
@@ -273,6 +281,14 @@ export function ActivityPage() {
                       : `输入 ${e.input_tokens?.toLocaleString() ?? '—'} / 输出 ${e.output_tokens?.toLocaleString() ?? '—'}${e.usage_complete === false ? '（用量不完整）' : ''}`}
                   </p>
                   {!!e.repairs && <p className="muted small">结构修正 {e.repairs} 次</p>}
+                  {e.model_requests != null && (
+                    <p className="muted small">
+                      请求 {e.model_requests} 次
+                      {e.cached_input_tokens != null &&
+                        ' · 缓存输入 ' + e.cached_input_tokens.toLocaleString()}
+                      {e.estimated_usd != null && ' · 约 $' + e.estimated_usd.toFixed(4)}
+                    </p>
+                  )}
                   {e.finish_reason === 'length' && (
                     <p className="token-error">输出达到 Token 上限</p>
                   )}

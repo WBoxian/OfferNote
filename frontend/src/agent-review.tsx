@@ -4,6 +4,7 @@ import { Badge, Button, EmptyState, Notice, PageHeading, Panel } from './compone
 import { useWorkbench } from './context'
 import type { EvidenceRef, Session, Workspace } from './types'
 import { ReportPending, useReportPoll } from './report-status'
+import { DecisionLog } from './decision-trace'
 
 const closureLabels: Record<string, string> = {
   sufficient: '证据已足够',
@@ -399,48 +400,7 @@ export function AgentReview() {
             )}
             <Transcript session={s} />
           </Panel>
-          <Panel
-            title="面试决策记录"
-            description="记录动作、简短理由与工具结果状态，不展示隐含思考过程。"
-          >
-            <div className="agent-decision-list">
-              {s.trace?.map((entry, i) => (
-                <article key={i}>
-                  <span className="step-index">{i + 1}</span>
-                  <div>
-                    <strong>
-                      {
-                        {
-                          ask_followup: '继续深挖',
-                          switch_topic: '进入新主题',
-                          finish: '结束面试',
-                        }[entry.action]
-                      }
-                    </strong>
-                    <p>{entry.reason}</p>
-                    <div className="practice-actions">
-                      {entry.card_id && <Badge>题库 {entry.card_id}</Badge>}
-                      {entry.reused && <Badge status="supported">历史追问复用</Badge>}
-                      {entry.duration_ms != null && (
-                        <span className="muted small">
-                          总计 {entry.duration_ms} ms · 决策 {entry.decision_ms} ms · 评审{' '}
-                          {entry.review_ms} ms
-                        </span>
-                      )}
-                    </div>
-                    <span className="muted small">
-                      {entry.tools
-                        .map(
-                          (t) =>
-                            `${t.origin === 'runtime' ? '程序' : 'Agent'} · ${t.name} · ${t.status === 'success' ? '成功' : '失败'}`,
-                        )
-                        .join(' / ') || '本次未调用工具'}
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </Panel>
+          <DecisionLog session={s} />
         </>
       )}
     </>
