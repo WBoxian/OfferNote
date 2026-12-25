@@ -59,17 +59,7 @@ def response_for(body):
                     },
                 }
             ]
-            if current:
-                calls.append(
-                    {
-                        "id": "history-call",
-                        "type": "function",
-                        "function": {
-                            "name": "read_topic_history",
-                            "arguments": json.dumps({"topic_id": current["id"]}),
-                        },
-                    }
-                )
+            assert "read_topic_history" not in names
             return {"role": "assistant", "content": None, "tool_calls": calls}
         material = next(
             json.loads(m["content"])
@@ -107,7 +97,14 @@ def response_for(body):
             "content": json.dumps(decision, ensure_ascii=False),
         }
     context = json.loads(user)
-    if "resume" in context and "rubric" not in context:
+    if "answer" in context and "question" in context:
+        output = {
+            "score": 2,
+            "quote": context["answer"][:20],
+            "reason": "模拟单轮评审",
+            "next_practice": "提供验证记录",
+        }
+    elif "resume" in context and "rubric" not in context:
         output = demo.analyze(context["resume"], context["job"])
     elif "rubric" not in context and "turns" in context:
         output = {
@@ -247,6 +244,9 @@ def verify():
                 and session["report"]["covered_weight"] == 100
             )
             assert len(session["report"]["reference_answers"]) == 4
+            assert len(session["assessments"]) == 4 and all(
+                a["status"] == "verified" for a in session["assessments"].values()
+            )
             events = request("GET", base + "/events")
             assert all(
                 e["tokens"] > 0 and e["usage_complete"]

@@ -4,6 +4,9 @@ import copy
 import re
 
 from .agent_tools import InterviewTools, allowed_actions
+from . import memory
+from .retrieval import plan_topics, practice_question
+from .turns import advance
 from .engine import ModelError
 from .prompts import PROMPT_VERSION
 from .rubric import RUBRIC
@@ -74,6 +77,10 @@ def new_session(engine, workspace, body, weak_topics):
         "report": None,
         "report_error": None,
     }
+    session["plan"] = plan_topics(session, workspace)
+    session["memory"] = (
+        memory.collect(workspace, session) if getattr(body, "reuse", True) else []
+    )
     decide(engine, session)
     return session
 
@@ -118,7 +125,9 @@ def demo_decision(engine, session):
         else 0
     )
     if current:
-        tools.invoke("read_topic_history", {"topic_id": current["id"]})
+        tools.invoke(
+            "read_topic_history", {"topic_id": current["id"]}, origin="runtime"
+        )
     available = [t for t in session["topics"] if t["status"] == "unvisited"]
     action = (
         "ask_followup"
@@ -137,14 +146,17 @@ def demo_decision(engine, session):
         )
     question = None
     if action != "finish":
-        tools.invoke("read_material_evidence", {"topic_id": target["id"]})
-        claim = next(
+        tools.invoke(
+            "read_material_evidence", {"topic_id": target["id"]}, origin="runtime"
+        )
+        claims = [
             c
             for c in session["snapshot"]["analysis"]["claims"]
             if c["id"] in target["claim_ids"]
-        )
+        ]
+        claim = max(claims, key=lambda c: len(c["quote"]))
         templates = [
-            f"围绕“{target['title']}”，请选一个真实场景，说明你亲自实现的部分。",
+            f"你提到「{claim['quote'][:80].rstrip('。')}」。请围绕{target['title']}说明你亲自实现的部分和验证方法。",
             f"围绕“{target['title']}”刚才的场景，请从一次输入进入系统开始，说明关键调用和数据如何流转。",
             f"围绕“{target['title']}”刚才的实现，哪个失败场景最值得验证？请说明触发方式、预期结果和实际证据。",
         ]
@@ -155,6 +167,13 @@ def demo_decision(engine, session):
             "intent": "逐步核对真实实现与能力边界。",
             "criteria": ["具体个人动作", "实现与验证证据"],
         }
+        options = session.get("plan", {}).get("candidates", {}).get(target["id"], [])
+        first = practice_question(claim["quote"], options)
+        if action == "switch_topic" and first:
+            question.update(
+                card_id=first["id"],
+                text=f"结合你在「{target['title']}」中的工作，{first['text']}",
+            )
     session["_step_tool_events"] = tools.events
     return {
         "action": action,
@@ -169,14 +188,36 @@ def demo_decision(engine, session):
 
 
 def decide(engine, session):
-    raw = engine.call(
-        session["workspace_id"],
-        session["mode"],
-        "interview",
-        {"session": session},
-        InterviewDecision,
-        lambda: demo_decision(engine, session),
+    exposed, reused = (
+        memory.candidate(session)
+        if "ask_followup" in allowed_actions(session)
+        else (None, None)
     )
+    if reused:
+        current = session["current_topic_id"]
+        tools = InterviewTools(engine, session)
+        tools.invoke("read_topic_history", {"topic_id": current}, origin="runtime")
+        session["_step_tool_events"] = tools.events
+        raw = InterviewDecision(
+            action="ask_followup",
+            topic_id=current,
+            reason="复用同一材料、主题与回答线索下标记有效的追问。",
+            question={
+                "text": reused["text"],
+                "topic": reused["topic"],
+                "criteria": reused["criteria"],
+                "intent": reused["intent"],
+            },
+        ).model_dump()
+    else:
+        raw = engine.call(
+            session["workspace_id"],
+            session["mode"],
+            "interview",
+            {"session": session},
+            InterviewDecision,
+            lambda: demo_decision(engine, session),
+        )
     tools = session.pop("_step_tool_events", [])
     action, target_id = raw["action"], raw["topic_id"]
     topics = {t["id"]: t for t in session["topics"]}
@@ -204,6 +245,13 @@ def decide(engine, session):
     if action != "finish":
         if question is None:
             raise ModelError("Agent 未返回下一道问题。")
+        if reused:
+            question["origin_id"] = reused["id"]
+        if question.get("card_id") and question["card_id"] not in {
+            c["id"]
+            for c in session.get("plan", {}).get("candidates", {}).get(target_id, [])
+        }:
+            raise ModelError("Agent 引用了不属于本主题的题库条目。")
         if (
             question["source_quote"]
             and question["source_quote"] not in session["snapshot"]["resume"]
@@ -257,6 +305,9 @@ def decide(engine, session):
         {
             "action": action,
             "topic_id": target_id,
+            "exposed": exposed,
+            "reused": reused["id"] if reused else None,
+            "card_id": question.get("card_id") if question else None,
             "reason": raw["reason"],
             "closure": raw["closure"],
             "tools": tools,
@@ -276,7 +327,11 @@ def answer_turn(engine, session, body):
             "created_at": now(),
         }
     )
-    if len(session["turns"]) >= session["budget"]["total_turns"]:
-        end_interview(session, "budget", "本场题目预算已达到，仅评估实际作答内容。")
-    else:
-        decide(engine, session)
+
+    def route():
+        if len(session["turns"]) >= session["budget"]["total_turns"]:
+            end_interview(session, "budget", "本场题目预算已达到，仅评估实际作答内容。")
+        else:
+            decide(engine, session)
+
+    advance(engine, session, route)

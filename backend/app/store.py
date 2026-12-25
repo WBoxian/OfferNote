@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .checkpoints import Checkpoints
 
 
 def now() -> str:
@@ -25,6 +29,8 @@ class Store:
 
     def __init__(self, path: str):
         self.path = path
+        self.snapshots = Checkpoints(path)
+        self.writes = threading.RLock()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -34,6 +40,41 @@ class Store:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, workspace_id TEXT, created_at TEXT, data TEXT)"
             )
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS leases (
+                  session TEXT PRIMARY KEY, owner TEXT NOT NULL, expires REAL NOT NULL
+                );
+            """)
+
+    @contextmanager
+    def reserve(self, item, session_id, expected=None):
+        """Claim one turn before model I/O, without holding an open transaction."""
+        owner = uid()
+        with self.connect() as conn:
+            conn.execute("DELETE FROM leases WHERE expires<=?", (time.time(),))
+            if not conn.execute(
+                "INSERT OR IGNORE INTO leases VALUES (?,?,?)",
+                (session_id, owner, time.time() + 900),
+            ).rowcount:
+                raise Conflict("正在处理本场面试的请求，请等待当前轮次结束。")
+            row = conn.execute(
+                "SELECT revision FROM workspaces WHERE id=?", (item["id"],)
+            ).fetchone()
+            if (
+                not row
+                or row["revision"] != item["revision"]
+                or (expected is not None and expected != item["revision"])
+            ):
+                raise Conflict("工作区已变化，请刷新后重试。")
+        try:
+            yield
+        finally:
+            with self.connect() as conn:
+                conn.execute(
+                    "DELETE FROM leases WHERE session=? AND owner=?",
+                    (session_id, owner),
+                )
 
     @contextmanager
     def connect(self):
@@ -68,11 +109,16 @@ class Store:
             "sessions": [],
             "revision": 0,
         }
-        with self.connect() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO workspaces VALUES (?, ?, ?)",
-                (item["id"], 0, json.dumps(item, ensure_ascii=False)),
-            )
+        with self.writes:
+            with self.connect() as conn:
+                created = conn.execute(
+                    "INSERT OR IGNORE INTO workspaces VALUES (?, ?, ?)",
+                    (item["id"], 0, json.dumps(item, ensure_ascii=False)),
+                ).rowcount
+                if created:
+                    conn.execute("DELETE FROM deleted WHERE id=?", (item["id"],))
+            if created:
+                self.snapshots.publish(item)
         return self.get(item["id"])
 
     def ensure_demos(self):
@@ -123,27 +169,62 @@ class Store:
         items = [json.loads(row["data"]) for row in rows]
         return sorted(items, key=lambda item: item["updated_at"], reverse=True)
 
+    def revision(self, key):
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT revision FROM workspaces WHERE id=?", (key,)
+            ).fetchone()
+        return row["revision"] if row else None
+
+    def resume(self, key):
+        with self.writes:
+            try:
+                return {"source": "sqlite", "workspace": self.get(key)}
+            except KeyError:
+                pass
+            with self.connect() as conn:
+                if conn.execute("SELECT 1 FROM deleted WHERE id=?", (key,)).fetchone():
+                    raise KeyError(key)
+                snapshot = self.snapshots.latest(key)
+                if not snapshot:
+                    raise KeyError(key)
+                source, item = snapshot
+                result = conn.execute(
+                    "INSERT OR IGNORE INTO workspaces SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM deleted WHERE id=?)",
+                    (key, item["revision"], json.dumps(item, ensure_ascii=False), key),
+                )
+                if not result.rowcount:
+                    raise Conflict("工作区已更新，请刷新后重试。")
+            return {"source": source, "workspace": item}
+
     def save(self, item: dict, expected_revision: int) -> dict:
         item = {**item, "revision": expected_revision + 1, "updated_at": now()}
-        with self.connect() as conn:
-            cursor = conn.execute(
-                "UPDATE workspaces SET revision=?,data=? WHERE id=? AND revision=?",
-                (
-                    item["revision"],
-                    json.dumps(item, ensure_ascii=False),
-                    item["id"],
-                    expected_revision,
-                ),
-            )
-            if cursor.rowcount != 1:
-                raise Conflict("材料或会话已被另一请求更新，请刷新后重试。")
+        with self.writes:
+            with self.connect() as conn:
+                cursor = conn.execute(
+                    "UPDATE workspaces SET revision=?,data=? WHERE id=? AND revision=?",
+                    (
+                        item["revision"],
+                        json.dumps(item, ensure_ascii=False),
+                        item["id"],
+                        expected_revision,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise Conflict("材料或会话已被另一请求更新，请刷新后重试。")
+            self.snapshots.publish(item)
         return item
 
     def delete(self, key: str):
-        self.get(key)
-        with self.connect() as conn:
-            conn.execute("DELETE FROM workspaces WHERE id=?", (key,))
-            conn.execute("DELETE FROM events WHERE workspace_id=?", (key,))
+        with self.writes:
+            with self.connect() as conn:
+                if not conn.execute(
+                    "DELETE FROM workspaces WHERE id=?", (key,)
+                ).rowcount:
+                    raise KeyError(key)
+                conn.execute("INSERT OR IGNORE INTO deleted VALUES (?)", (key,))
+                conn.execute("DELETE FROM events WHERE workspace_id=?", (key,))
+            self.snapshots.discard(key)
 
     def event(self, workspace_id: str, data: dict):
         event = {"id": uid(), "created_at": now(), **data}

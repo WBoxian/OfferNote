@@ -59,6 +59,10 @@ class Engine:
         )
         # 长推理的读超时不应被 SDK 隐式重发，避免重复生成与未知计费。
         llm._client.max_retries = 0
+        if "codex" in config["MODEL"].lower():
+            from .responses import adapt
+
+            adapt(llm._client)
         return instrument(llm)
 
     @staticmethod
@@ -110,6 +114,8 @@ class Engine:
 
                 return native_decision(self, context["session"], schema)
             from hello_agents import SimpleAgent
+            from .turns import TURN_PROMPT
+            from .transcripts import PROMPT as TRANSCRIPT_PROMPT
             from .prompts import (
                 ANALYSIS_PROMPT,
                 DATA_RULES,
@@ -123,6 +129,8 @@ class Engine:
                 "judge": JUDGE_PROMPT,
                 "reference_answers": REFERENCE_PROMPT,
                 "demonstration_answer": DEMONSTRATION_PROMPT,
+                "turn_review": TURN_PROMPT,
+                "transcript": TRANSCRIPT_PROMPT,
             }
             system = (
                 DATA_RULES

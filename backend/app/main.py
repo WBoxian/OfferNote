@@ -3,7 +3,7 @@ import threading
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -26,6 +26,8 @@ from .schemas import (
     WorkspaceInput,
 )
 from .store import Conflict, Store, now
+from .runtime import DEV_ORIGINS, LocalBrowser, register_runtime
+from .training import register_training
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env", interpolate=False)
@@ -48,7 +50,7 @@ def current_analysis(workspace: dict) -> dict:
 
 
 def create_app(database: str | None = None, env_path: Path | None = None) -> FastAPI:
-    app = FastAPI(title="OfferNote 求职面试工作台", version="0.2.0")
+    app = FastAPI(title="OfferNote 求职面试工作台", version="0.3.0")
     store = Store(
         database or os.getenv("OFFERNOTE_DB", str(ROOT / "data" / "offer-note.sqlite3"))
     )
@@ -58,6 +60,8 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
     grading = set()
     grading_lock = threading.Lock()
     register_demonstrations(app, store, engine)
+    register_runtime(app, store)
+    register_training(app, store, engine, get_session)
 
     def generate_report(workspace_id, session_id):
         # Background jobs are recoverable via /finish. A running session is graded once per process.
@@ -98,10 +102,11 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_origins=DEV_ORIGINS,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    app.add_middleware(LocalBrowser)
 
     @app.exception_handler(KeyError)
     def missing(_request, _exc):
@@ -130,15 +135,7 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
         )
 
     @app.put("/api/settings")
-    def update_settings(body: ModelConfigInput, request: Request):
-        origin = request.headers.get("origin")
-        allowed = {
-            str(request.base_url).rstrip("/"),
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        }
-        if origin and origin not in allowed:
-            raise HTTPException(403, "配置只接受本机工作台的请求。")
+    def update_settings(body: ModelConfigInput):
         try:
             return save_config(body, env_path or ROOT / ".env")
         except ValueError as exc:
@@ -150,7 +147,7 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
     def health():
         return {
             "status": "ok",
-            "version": "0.2.0",
+            "version": app.version,
             "storage": "SQLite",
             "local_only": True,
         }
@@ -307,15 +304,16 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
         question = session["questions"][len(session["turns"])]
         if question["id"] != body.question_id:
             raise HTTPException(409, "题目已变化，请刷新并回答当前问题。")
-        answer_turn(engine, session, body)
-        if session.get("demonstration"):
-            draft = session.get("demonstration_drafts", {}).get(body.question_id)
-            session["turns"][-1]["answer_source"] = (
-                "model_demonstration"
-                if draft and draft["answer"] == body.answer
-                else "edited_demonstration"
-            )
-        saved = store.save(item, item["revision"])
+        with store.reserve(item, session_id, body.expected_revision):
+            answer_turn(engine, session, body)
+            if session.get("demonstration"):
+                draft = session.get("demonstration_drafts", {}).get(body.question_id)
+                session["turns"][-1]["answer_source"] = (
+                    "model_demonstration"
+                    if draft and draft["answer"] == body.answer
+                    else "edited_demonstration"
+                )
+            saved = store.save(item, item["revision"])
         if session["status"] == "awaiting_report":
             background.add_task(generate_report, workspace_id, session_id)
         return saved
@@ -333,12 +331,13 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
                 status="completed", completed_at=now(), report=report(session)
             )
             return store.save(item, item["revision"])
-        if session["status"] == "active":
-            end_interview(
-                session, "user_finish", "用户提前结束，仅评估实际作答的内容。"
-            )
-        session["report_error"] = None
-        saved = store.save(item, item["revision"])
+        with store.reserve(item, session_id):
+            if session["status"] == "active":
+                end_interview(
+                    session, "user_finish", "用户提前结束，仅评估实际作答的内容。"
+                )
+            session["report_error"] = None
+            saved = store.save(item, item["revision"])
         background.add_task(generate_report, workspace_id, session_id)
         return saved
 

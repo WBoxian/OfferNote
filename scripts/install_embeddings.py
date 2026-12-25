@@ -1,4 +1,5 @@
 """Opt in to local BGE inference. Never sends a résumé or an interview."""
+
 from hashlib import file_digest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -29,7 +30,9 @@ def main():
         with NamedTemporaryFile(dir=ROOT, delete=False) as handle:
             pending = Path(handle.name)
         try:
-            with httpx.stream("GET", f"{BASE}/{name}", follow_redirects=True, timeout=90) as r:
+            with httpx.stream(
+                "GET", f"{BASE}/{name}", follow_redirects=True, timeout=90
+            ) as r:
                 r.raise_for_status()
                 with pending.open("wb") as out:
                     for chunk in r.iter_bytes():

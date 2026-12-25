@@ -27,6 +27,7 @@ class ModeInput(BaseModel):
 
 
 class SessionInput(ModeInput):
+    reuse: bool = True
     demonstration: bool = False
     count: int = Field(default=12, ge=2, le=24)
     max_topic_turns: int = Field(default=6, ge=2, le=8)
@@ -35,6 +36,7 @@ class SessionInput(ModeInput):
 
 
 class AnswerInput(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
     answer: str = Field(min_length=1, max_length=6000)
     question_id: str
     request_id: str = Field(min_length=8, max_length=100)
@@ -72,6 +74,7 @@ class AnalysisOutput(BaseModel):
 
 
 class Question(BaseModel):
+    card_id: str | None = Field(default=None, max_length=20)
     text: str = Field(min_length=8, max_length=700)
     topic: str = Field(max_length=100)
     source_quote: str = Field(default="", max_length=1600)

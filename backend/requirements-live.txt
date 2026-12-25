@@ -1,6 +1,7 @@
 -r requirements.txt
 hello-agents==0.2.9
 openai==1.109.1
+filelock>=3.18,<5
 onnxruntime>=1.21,<2
 tokenizers>=0.21,<0.23
 # 0.2.9 的顶层导入会间接引用评测数据集加载器，需要显式补足此依赖。

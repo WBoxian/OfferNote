@@ -65,7 +65,9 @@ def public_settings():
         "base_url": values["BASE_URL"],
         "model": values["MODEL"],
         "max_tokens": int(values["MAX_TOKENS"] or 12000),
-        "protocol": "OpenAI-compatible Chat Completions",
+        "protocol": "OpenAI Responses"
+        if "codex" in values["MODEL"].lower()
+        else "OpenAI-compatible Chat Completions",
         "adapter": "HelloAgents 0.2.9 / FunctionCallAgent",
         "default_mode": "live",
     }

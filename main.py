@@ -1,4 +1,4 @@
-"""Hello-Agents 共创项目的 Web 与离线演示入口。"""
+"""OfferNote 工作台与离线演示入口。"""
 
 import argparse
 

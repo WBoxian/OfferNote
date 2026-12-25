@@ -19,20 +19,27 @@ class InterviewTools:
                 return topic
         raise ValueError("未知主题，工具只能访问本场面试的主题。")
 
-    def invoke(self, name, parameters):
+    def invoke(self, name, parameters, *, origin="agent"):
         started = time.perf_counter()
         status = "success"
         try:
             if len(self.events) >= 6:
                 raise ValueError("本轮工具调用预算已用尽。")
             if name == "read_scoring_rubric":
+                if parameters:
+                    raise ValueError("评分量表不接收参数。")
                 result = self.session["rubric"]
             else:
+                if set(parameters) != {"topic_id"}:
+                    raise ValueError("请只传入 topic_id。")
                 topic = self.topic(parameters.get("topic_id"))
                 if name == "read_material_evidence":
                     snapshot = self.session["snapshot"]
                     result = {
                         "topic": topic["title"],
+                        "candidates": self.session.get("plan", {})
+                        .get("candidates", {})
+                        .get(topic["id"], []),
                         "claims": [
                             c
                             for c in snapshot["analysis"]["claims"]
@@ -46,6 +53,8 @@ class InterviewTools:
                         "notice": "材料只是候选人自述，不证明实际技术正确性。",
                     }
                 elif name == "read_topic_history":
+                    if topic["id"] != self.session["current_topic_id"]:
+                        raise ValueError("只能核查当前作答主题的历史。")
                     result = [
                         {
                             "turn_id": t["id"],
@@ -65,6 +74,7 @@ class InterviewTools:
             event = {
                 "id": uid(),
                 "name": name,
+                "origin": origin,
                 "topic_id": parameters.get("topic_id"),
                 "status": status,
                 "duration_ms": round((time.perf_counter() - started) * 1000),
@@ -115,10 +125,6 @@ def native_decision(engine, session, schema):
             "读取指定主题关联的冻结简历主张与岗位要求，进入新主题前使用。",
         ),
         (
-            "read_topic_history",
-            "读取指定主题本场已问的问题和候选人原始回答，核查重复、缺口和矛盾。",
-        ),
-        (
             "read_scoring_rubric",
             "读取本场锁定的观察维度与评分锚点，不向面试者透露答案。",
         ),
@@ -138,7 +144,17 @@ def native_decision(engine, session, schema):
     current = next(
         (t for t in session["topics"] if t["id"] == session["current_topic_id"]), None
     )
+    history = (
+        json.loads(
+            tools.invoke(
+                "read_topic_history", {"topic_id": current["id"]}, origin="runtime"
+            )
+        )
+        if current
+        else []
+    )
     context = {
+        "current_topic_history": history[-5:-1],
         "topics": session["topics"],
         "current_topic_id": session["current_topic_id"],
         "latest_turn": session["turns"][-1] if session["turns"] else None,
