@@ -1,6 +1,15 @@
 export type Mode = 'demo' | 'live'
 export type Verdict = 'supported' | 'partial' | 'unverified'
-export type Page = 'overview' | 'materials' | 'interview' | 'review' | 'activity' | 'settings'
+export type Page =
+  | 'overview'
+  | 'materials'
+  | 'interview'
+  | 'review'
+  | 'library'
+  | 'coding'
+  | 'transcripts'
+  | 'activity'
+  | 'settings'
 export interface Requirement {
   priority?: 'high' | 'medium' | 'low'
   preparation_action?: string
@@ -33,6 +42,8 @@ export interface Analysis {
   warnings: string[]
 }
 export interface Question {
+  card_id?: string | null
+  origin_id?: string
   id: string
   text: string
   source_quote: string
@@ -87,6 +98,18 @@ export interface Report {
   demo_notice: string
 }
 export interface Session {
+  feedback?: Record<string, 'keep' | 'dismiss'>
+  assessments?: Record<
+    string,
+    {
+      status: string
+      score: number | null
+      quote?: string
+      reason?: string
+      next_practice?: string
+    }
+  >
+  plan?: { encoder: string; candidates: Record<string, Card[]> }
   demonstration?: boolean
   workflow_version?: number
   budget?: { total_turns: number; max_topic_turns: number }
@@ -106,6 +129,7 @@ export interface Session {
   analysis_id: string
 }
 export interface Workspace {
+  reviews?: MeetingReview[]
   demo_role?: string | null
   id: string
   name: string
@@ -189,10 +213,48 @@ export interface InterviewTopic {
   reason: string
 }
 export interface DecisionTrace {
+  decision_ms?: number
+  review_ms?: number
+  duration_ms?: number
+  reused?: string
+  card_id?: string
   action: 'ask_followup' | 'switch_topic' | 'finish'
   topic_id: string
   reason: string
   closure: string | null
   created_at: string
-  tools: { id: string; name: string; topic_id?: string; status: string; duration_ms: number }[]
+  tools: {
+    id: string
+    name: string
+    topic_id?: string
+    origin?: string
+    status: string
+    duration_ms: number
+  }[]
+}
+
+export interface Card {
+  id: string
+  area: string
+  scenario: string
+  anchors: string
+  intent: string
+  text: string
+  ranks: { bm25?: number; dense?: number }
+  score: number
+}
+
+export interface MeetingReview {
+  id: string
+  source: 'paste' | 'file' | 'mcp'
+  mode: Mode
+  created_at: string
+  answered: number
+  turns: {
+    number: number
+    question: string
+    answer: string
+    tip?: { advice: string; quote: string }
+    practice?: Card
+  }[]
 }

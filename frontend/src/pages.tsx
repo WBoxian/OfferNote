@@ -199,6 +199,8 @@ export function ActivityPage() {
     questions: '面试问题规划',
     feedback: '回答证据评估',
     interview: 'Agent 面试决策',
+    turn_review: '单轮回答评审',
+    transcript: '实战逐字稿复盘',
     judge: '独立模型评审',
     reference_answers: '复盘参考答案',
     demonstration_answer: '模型示范作答',
@@ -358,8 +360,11 @@ export function SettingsPage() {
         <div className="privacy-grid">
           <div>
             <ShieldCheck size={20} />
-            <h3>本机保存</h3>
-            <p>材料、记录保存在 SQLite。删除工作区会一并删除其记录与运行日志。</p>
+            <h3>存储与恢复</h3>
+            <p>
+              材料与问答保存在 SQLite 和本地快照。启用 Redis 后还会同步至所配置的实例，快照最多保留
+              24 小时。
+            </p>
           </div>
           <div>
             <FileText size={20} />

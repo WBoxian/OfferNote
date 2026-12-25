@@ -5,6 +5,7 @@ import './styles.css'
 import './workbench.css'
 import './responsive.css'
 import './model-config.css'
+import './training.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -37,6 +37,24 @@ function Evidence({ references, session }: { references: EvidenceRef[]; session:
 }
 
 export function Transcript({ session }: { session: Session }) {
+  const { workspace: w, busy, run, updateWorkspace } = useWorkbench()
+  function vote(qid: string, value: 'keep' | 'dismiss') {
+    if (!w) return
+    run(
+      async () =>
+        updateWorkspace(
+          await api<Workspace>(
+            `/workspaces/${w.id}/sessions/${session.id}/feedback/${qid}`,
+            'PUT',
+            {
+              value: session.feedback?.[qid] === value ? 'clear' : value,
+              expected_revision: w.revision,
+            },
+          ),
+        ),
+      '正在保存追问反馈…',
+    )
+  }
   return (
     <div className="turns-list">
       {session.turns.map((turn, i) => (
@@ -62,6 +80,40 @@ export function Transcript({ session }: { session: Session }) {
               </Badge>
             )}
             <p className="preserve-lines">{turn.answer}</p>
+            {session.status === 'completed' &&
+              turn.id &&
+              session.assessments?.[turn.id]?.status === 'verified' && (
+                <div className="turn-evidence">
+                  <strong>单轮评审 · {session.assessments[turn.id].score ?? '待核对'} / 4</strong>
+                  <p>
+                    「{session.assessments[turn.id].quote}」{session.assessments[turn.id].reason}
+                  </p>
+                  <p>{session.assessments[turn.id].next_practice}</p>
+                </div>
+              )}
+            {session.status === 'completed' &&
+              !session.demonstration &&
+              turn.question.follow_up_depth > 0 && (
+                <div className="practice-actions">
+                  <span className="muted small">下次遇到相似回答时</span>
+                  <div className="segments">
+                    <button
+                      disabled={!!busy}
+                      aria-pressed={session.feedback?.[turn.question.id] === 'keep'}
+                      onClick={() => vote(turn.question.id, 'keep')}
+                    >
+                      允许复用
+                    </button>
+                    <button
+                      disabled={!!busy}
+                      aria-pressed={session.feedback?.[turn.question.id] === 'dismiss'}
+                      onClick={() => vote(turn.question.id, 'dismiss')}
+                    >
+                      不复用此题
+                    </button>
+                  </div>
+                </div>
+              )}
             {session.report?.reference_answers
               ?.filter((a) => a.turn_id === turn.id)
               .map((a) => (
@@ -366,9 +418,22 @@ export function AgentReview() {
                       }
                     </strong>
                     <p>{entry.reason}</p>
+                    <div className="practice-actions">
+                      {entry.card_id && <Badge>题库 {entry.card_id}</Badge>}
+                      {entry.reused && <Badge status="supported">历史追问复用</Badge>}
+                      {entry.duration_ms != null && (
+                        <span className="muted small">
+                          总计 {entry.duration_ms} ms · 决策 {entry.decision_ms} ms · 评审{' '}
+                          {entry.review_ms} ms
+                        </span>
+                      )}
+                    </div>
                     <span className="muted small">
                       {entry.tools
-                        .map((t) => `${t.name} · ${t.status === 'success' ? '成功' : '失败'}`)
+                        .map(
+                          (t) =>
+                            `${t.origin === 'runtime' ? '程序' : 'Agent'} · ${t.name} · ${t.status === 'success' ? '成功' : '失败'}`,
+                        )
                         .join(' / ') || '本次未调用工具'}
                     </span>
                   </div>

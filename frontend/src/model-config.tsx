@@ -96,7 +96,7 @@ export function ModelConfigPanel() {
   return (
     <Panel
       title="模型连接配置"
-      description="OpenAI 兼容 Chat Completions · 模型需支持原生 tools / tool_calls。"
+      description="Codex 使用 Responses API，其他模型使用兼容 Chat Completions 的接口。模型需支持原生工具调用。"
     >
       <div className="model-config-form">
         <label>

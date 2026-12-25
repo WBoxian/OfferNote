@@ -11,8 +11,9 @@ import {
   MessageSquareText,
   Plus,
   Settings2,
-  ShieldCheck,
-  Sparkles,
+  LibraryBig,
+  CodeXml,
+  AudioLines,
   Target,
   Trash2,
   X,
@@ -22,6 +23,11 @@ import { Badge, Button, Loading } from './components'
 import { Workbench } from './context'
 import { ActivityPage, Review, SettingsPage } from './pages'
 import { Overview } from './overview'
+import { Onboarding } from './onboarding'
+import { Library } from './library'
+import { Coding } from './coding'
+import { Transcripts } from './transcripts'
+import { useWorkspaceSync } from './sync'
 import { Materials } from './materials'
 import { AgentInterview as Interview } from './agent-interview'
 import type { Mode, Page, Settings, Workspace, WorkspaceSummary, RunEvent } from './types'
@@ -31,6 +37,9 @@ const navigation: { id: Page; name: string; icon: typeof Activity }[] = [
   { id: 'materials', name: '材料与岗位', icon: FileText },
   { id: 'interview', name: '模拟面试', icon: MessageSquareText },
   { id: 'review', name: '复盘与复练', icon: Target },
+  { id: 'library', name: '项目题库', icon: LibraryBig },
+  { id: 'coding', name: '代码判题', icon: CodeXml },
+  { id: 'transcripts', name: '实战复盘', icon: AudioLines },
   { id: 'activity', name: '运行记录', icon: Activity },
   { id: 'settings', name: '模型与设置', icon: Settings2 },
 ]
@@ -52,6 +61,7 @@ export default function App() {
   const dialog = useRef<HTMLDialogElement>(null)
   const inFlight = useRef(false)
   const unsaved = useRef(false)
+  useWorkspaceSync(workspace, unsaved, inFlight, updateWorkspace, setError)
   useEffect(() => {
     let active = true
     let checking = false
@@ -161,7 +171,19 @@ export default function App() {
         if (ignore) return
         setWorkspaces(list)
         setSettings(config)
+        if (!config.configured) setMode('demo')
         const saved = localStorage.getItem('offernote-workspace')
+        if (saved && !list.some((item) => item.id === saved) && /^[a-f0-9]{32}$/.test(saved)) {
+          const restored = await api<{ workspace: Workspace }>(
+            `/workspaces/${saved}/resume`,
+            'POST',
+          ).catch(() => null)
+          if (ignore) return
+          if (restored) {
+            updateWorkspace(restored.workspace)
+            return
+          }
+        }
         const id = list.find((item) => item.id === saved)?.id || list[0]?.id
         if (id) {
           const item = await api<Workspace>(`/workspaces/${id}`)
@@ -231,6 +253,9 @@ export default function App() {
     materials: <Materials />,
     interview: <Interview />,
     review: <Review />,
+    library: <Library />,
+    coding: <Coding />,
+    transcripts: <Transcripts key={workspace?.id} />,
     activity: <ActivityPage />,
     settings: <SettingsPage />,
   }
@@ -337,7 +362,7 @@ export default function App() {
               <span>新建准备目标</span>
             </button>
             {navigation
-              .slice(4)
+              .slice(-2)
               .reverse()
               .map((item) => (
                 <button
@@ -352,7 +377,7 @@ export default function App() {
           </nav>
           <div className="nav-section-label second-label">准备工作台</div>
           <nav>
-            {navigation.slice(0, 4).map((item) => (
+            {navigation.slice(0, -2).map((item) => (
               <button
                 key={item.id}
                 className={`nav-item ${page === item.id ? 'active' : ''}`}
@@ -437,7 +462,11 @@ export default function App() {
               </span>
               <button className="mode-switch" onClick={() => navigate('settings')}>
                 <span className={`mode-indicator ${effectiveMode}`} />
-                {effectiveMode === 'demo' ? '离线调试' : '真实模型'}
+                {effectiveMode === 'demo'
+                  ? '离线练习'
+                  : settings?.configured
+                    ? '真实模型'
+                    : '未配置模型'}
                 <ChevronDown size={12} />
               </button>
               <span className="top-avatar">我</span>
@@ -453,59 +482,16 @@ export default function App() {
               </div>
             )}
             {!workspace && page !== 'settings' ? (
-              <div className="onboarding">
-                <div className="onboarding-label">
-                  <Sparkles size={14} />A LITTLE PREPARATION. A BIG NEXT STEP.
-                </div>
-                <h1>
-                  把经历讲清楚，
-                  <br />
-                  <span>向下一次机会出发。</span>
-                </h1>
-                <p>
-                  整理简历与岗位，核对真实证据。
-                  <br />
-                  从一次有针对性的追问开始，练好属于你的表达。
-                </p>
-                <div className="onboarding-actions">
-                  <Button
-                    disabled={!!busy}
-                    onClick={() => {
-                      if (mayLeave()) {
-                        setName('')
-                        setNewWorkspace(true)
-                      }
-                    }}
-                  >
-                    <Plus size={17} />
-                    创建我的准备目标
-                  </Button>
-                  <Button variant="secondary" disabled={!!busy} onClick={loadDemo}>
-                    体验演示工作区
-                    <ArrowRight size={16} />
-                  </Button>
-                </div>
-                <div className="onboarding-steps">
-                  {[
-                    [FileText, '整理材料', '保留简历与 JD 原文'],
-                    [ShieldCheck, '核对证据', '找到经历与岗位的联系'],
-                    [MessageSquareText, '逐题练习', '把反馈变成下一步行动'],
-                  ].map(([Icon, title, text]) => {
-                    const I = Icon as typeof FileText
-                    return (
-                      <div key={String(title)}>
-                        <I size={22} />
-                        <strong>{String(title)}</strong>
-                        <span>{String(text)}</span>
-                      </div>
-                    )
-                  })}
-                </div>
-                <div className="onboarding-foot">
-                  <ShieldCheck size={14} />
-                  材料在本机保存 · 无需登录 · 真实示范需配置模型
-                </div>
-              </div>
+              <Onboarding
+                busy={busy}
+                loadDemo={loadDemo}
+                onCreate={() => {
+                  if (mayLeave()) {
+                    setName('')
+                    setNewWorkspace(true)
+                  }
+                }}
+              />
             ) : (
               pages[page]
             )}

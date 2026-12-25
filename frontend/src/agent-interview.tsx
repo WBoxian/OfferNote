@@ -152,6 +152,7 @@ export function AgentInterview() {
           answer,
           question_id: question.id,
           request_id: request.current.id,
+          expected_revision: w!.revision,
         }),
       )
       setAnswer('')

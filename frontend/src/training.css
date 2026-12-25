@@ -1,0 +1,436 @@
+.sidebar {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@media (min-width: 681px) and (max-height: 900px) {
+  .sidebar-note {
+    display: none;
+  }
+  .sidebar {
+    padding-top: 22px;
+  }
+  .brand {
+    margin-bottom: 22px;
+  }
+  .nav-item {
+    height: 39px;
+  }
+  .sidebar nav {
+    gap: 4px;
+  }
+}
+.practice-actions,
+.studio-between,
+.segments,
+.studio-foot,
+.studio-tip,
+.judge-note,
+.suggestion,
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.practice-actions,
+.studio-between {
+  flex-wrap: wrap;
+}
+.studio-between {
+  justify-content: space-between;
+}
+.studio {
+  font-size: 14px;
+  color: #4e556c;
+}
+.studio :is(h2, h3) {
+  color: var(--ink);
+}
+.studio .panel {
+  margin: 0;
+  min-width: 0;
+  padding: 22px;
+}
+.studio .panel-heading {
+  padding: 0 0 18px;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.panel > .practice-actions:not(.topic-pills):last-child {
+  padding: 0 24px 22px;
+}
+.studio h1 {
+  color: var(--ink);
+}
+.studio-split {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(272px, 30%);
+  gap: 20px;
+}
+.studio-rail {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.studio :is(input:not([type='checkbox']), select, textarea) {
+  border: 1px solid #dfe2ec;
+  border-radius: 9px;
+  max-width: 100%;
+  line-height: 1.55;
+  padding: 9px 13px;
+  color: var(--ink);
+  background: #fff;
+}
+.studio select {
+  cursor: pointer;
+  min-width: 0;
+}
+.studio .find-panel {
+  padding: 20px 22px;
+  margin-bottom: 19px;
+}
+.finder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 11px;
+  padding: 7px 8px 7px 16px;
+  background: #f7f8fb;
+  border: 1px solid #e3e5f0;
+  color: #787896;
+}
+.finder:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #eeedff;
+}
+.studio .finder input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 6px;
+  box-shadow: none;
+  font-size: 15px;
+}
+.topic-pills {
+  margin-top: 15px;
+  gap: 7px;
+}
+.topic-pills button,
+.studio .topic-pills select {
+  font-size: 13px;
+  color: #666d83;
+  padding: 6px 10px;
+  border: 1px solid #e5e7f0;
+  border-radius: 7px;
+  background: #fff;
+}
+.topic-pills button:hover,
+.topic-pills button[aria-pressed='true'] {
+  background: #f3f2ff;
+  border-color: #dbdafa;
+  color: #504db3;
+}
+.segments {
+  gap: 3px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #f3f4f9;
+  flex-wrap: wrap;
+}
+.segments button {
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: #656b80;
+}
+.segments button[aria-pressed='true'] {
+  color: #5753c9;
+  background: #fff;
+  box-shadow: 0 1px 5px #37356515;
+  font-weight: 600;
+}
+.question-list {
+  display: grid;
+  gap: 7px;
+}
+.question-list button,
+.problem-card button {
+  display: flex;
+  text-align: left;
+  gap: 14px;
+  line-height: 1.75;
+  font-size: 15px;
+  color: #30364e;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: white;
+  padding: 14px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.question-list button:hover,
+.problem-card button:hover {
+  background: #f8f8fc;
+}
+.question-list button[aria-pressed='true'],
+.problem-card button[aria-pressed='true'] {
+  border-color: #d7d6fb;
+  background: #f6f6ff;
+}
+.question-meta {
+  display: block;
+  color: #70748b;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.result-num,
+.studio-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  background: #efefff;
+  color: #5d59c5;
+  font-weight: 600;
+  font-size: 13px;
+}
+[aria-pressed='true'] > .result-num {
+  background: #6261dc;
+  color: white;
+}
+.selected-card h3 {
+  margin: 20px 0 7px;
+}
+.studio .selected-card p {
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+}
+.rank-grid,
+.io-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 18px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rank-grid > div,
+.io-grid > div {
+  background: #f7f8fc;
+  padding: 12px;
+  border-radius: 10px;
+}
+.rank-grid strong {
+  display: block;
+  color: var(--ink);
+  font-size: 24px;
+  margin-top: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-foot {
+  font-size: 12px;
+  color: #73798c;
+  margin-top: 17px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.studio-tip,
+.suggestion,
+.turn-evidence,
+.judge-note,
+.transcript-pair blockquote {
+  background: #f0f0ff;
+  color: #57548e;
+  line-height: 1.8;
+  border-radius: 11px;
+  padding: 15px;
+  font-size: 14px;
+  margin: 15px 0 0;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.studio-tip h3 {
+  margin-bottom: 7px;
+}
+.studio-tip svg,
+.suggestion svg,
+.judge-note svg {
+  margin-top: 3px;
+}
+.coding-grid {
+  grid-template-columns: minmax(260px, 34%) minmax(0, 1fr);
+}
+.problem-card .practice-actions {
+  margin-bottom: 16px;
+}
+.problem-card button {
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-top: 5px;
+  gap: 11px;
+  font-size: 14px;
+}
+.problem-card button span {
+  font-size: 13px;
+  color: #72768b;
+  font-variant-numeric: tabular-nums;
+}
+.studio pre {
+  font-size: 13px;
+  font-family: Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+  color: #40435f;
+}
+.io-grid {
+  grid-template-columns: 2fr 1fr;
+  margin-bottom: 0;
+}
+.studio .editor-card textarea,
+.studio .transcript-area {
+  width: 100%;
+  resize: vertical;
+  min-height: 270px;
+  margin: 17px 0;
+  font:
+    15px/1.9 'Microsoft YaHei',
+    sans-serif;
+  padding: 16px;
+}
+.studio .editor-card textarea {
+  font:
+    14px/1.8 Consolas,
+    monospace;
+  color: #e4e7ff;
+  background: #22263c;
+  tab-size: 4;
+  min-height: 345px;
+}
+.studio-between > span,
+.check-line {
+  font-size: 13px;
+  color: #70758a;
+}
+.judge-note {
+  background: #fbf4e9;
+  color: #905f2d;
+  margin-top: 21px;
+}
+.judge-note:not([class*='_']):not(.accepted) {
+  background: #f5f6fb;
+  color: #5b607e;
+}
+.judge-note.accepted,
+.suggestion {
+  color: #266c61;
+  background: #eef9f6;
+}
+.judge-note > div {
+  min-width: 0;
+}
+.meeting-input {
+  margin: 17px 0 10px;
+  width: 100%;
+}
+.selected-card > .practice-actions + p {
+  margin-top: 15px;
+}
+.studio .transcript-area {
+  margin-top: 0;
+}
+.check-line {
+  align-items: flex-start;
+  margin: 19px 0;
+  line-height: 1.8;
+  padding: 13px;
+  background: #f8f8fb;
+  border-radius: 8px;
+}
+.check-line input {
+  accent-color: var(--accent);
+  margin-top: 5px;
+  flex: 0 0 auto;
+}
+.transcript-pair + .transcript-pair {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.transcript-pair p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.transcript-pair h3 {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.transcript-pair > p {
+  margin-top: 10px;
+}
+@media (max-width: 1060px) {
+  .studio-split {
+    grid-template-columns: 1fr;
+  }
+  .studio-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+@media (max-width: 680px) {
+  .studio .panel {
+    padding: 16px;
+  }
+  .panel > .practice-actions:not(.topic-pills):last-child {
+    padding: 0 20px 20px;
+  }
+  .sidebar nav:nth-of-type(2) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .sidebar nav:nth-of-type(2) .nav-item {
+    padding: 0;
+    justify-content: center;
+    font-size: 13px;
+  }
+  .sidebar nav:nth-of-type(2) .nav-item svg,
+  .sidebar nav:nth-of-type(2) .active-nav-dot {
+    display: none;
+  }
+  .studio-rail {
+    grid-template-columns: 1fr;
+  }
+  .studio-split {
+    gap: 14px;
+  }
+  .studio .find-panel {
+    padding: 13px;
+  }
+  .question-list button {
+    padding: 10px;
+    gap: 9px;
+    font-size: 14px;
+  }
+  .result-num {
+    font-size: 12px;
+    width: 28px;
+    height: 28px;
+  }
+  .studio .finder {
+    padding-left: 8px;
+  }
+  .segments button {
+    padding: 7px 9px;
+  }
+  .studio .editor-card textarea {
+    min-height: 260px;
+  }
+}

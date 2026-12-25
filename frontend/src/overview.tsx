@@ -16,37 +16,63 @@ import { useWorkbench } from './context'
 import type { Session, Workspace } from './types'
 
 export function DemonstrationIntro() {
-  const { workspace: w, settings, busy, navigate, startInterview, setSessionId } = useWorkbench()
+  const {
+    workspace: w,
+    settings,
+    busy,
+    navigate,
+    startInterview,
+    setSessionId,
+    run,
+    updateWorkspace,
+    setMode,
+  } = useWorkbench()
   if (w?.demo_role !== 'development') return null
   const active = [...w.sessions].reverse().find((s) => s.demonstration && s.status !== 'completed')
   return (
     <Panel
-      title="跟着真实模型，体验一场面试"
-      description="虚构 Agent 开发项目 · 面试官、示范候选人和独立评审均调用所配模型。"
+      title="用一份虚构项目，试跑面试流程"
+      description="选择离线练习自己作答，或连接模型观看多轮问答与独立评审。"
     >
-      <p>
-        进入题目后模型会自动作答，阅读后提交，观察面试官继续追问；完成后查看真实评分、优缺点与逐题参考答案。
-      </p>
-      <p className="muted small">
-        每道新题会调用模型生成回答并产生用量；重开已有题目会读取已保存草稿。示范不代表你的能力，也不保证高分；默认最多
-        4 轮。
-      </p>
-      <Button
-        disabled={!!busy}
-        onClick={() => {
-          if (!settings?.configured) {
-            navigate('settings')
-            return
+      <div className="practice-actions">
+        <Button
+          disabled={!!busy}
+          onClick={() =>
+            run(async () => {
+              const item = await api<Workspace>('/practice', 'POST')
+              setMode('demo')
+              updateWorkspace(item)
+              setSessionId('')
+              navigate('interview')
+            }, '正在准备离线练习…')
           }
-          if (active) {
-            setSessionId(active.id)
-            navigate(active.status === 'active' ? 'interview' : 'review')
-          } else startInterview('all', 4, undefined, 3, true)
-        }}
-      >
-        <Sparkles size={16} />
-        {!settings?.configured ? '先配置真实模型' : active ? '继续真实示范' : '开始真实示范（4轮）'}
-      </Button>
+        >
+          <Play size={15} />
+          离线练习
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={!!busy}
+          onClick={() => {
+            if (!settings?.configured) {
+              navigate('settings')
+              return
+            }
+            if (active) {
+              setSessionId(active.id)
+              navigate(active.status === 'active' ? 'interview' : 'review')
+            } else startInterview('all', 4, undefined, 3, true)
+          }}
+        >
+          <Sparkles size={16} />
+          {!settings?.configured
+            ? '先配置真实模型'
+            : active
+              ? '继续真实示范'
+              : '开始真实示范（4轮）'}
+        </Button>
+        <span className="muted small">离线练习使用固定规则，模型示范会产生 API 用量。</span>
+      </div>
     </Panel>
   )
 }
@@ -75,9 +101,9 @@ export function Overview() {
   return (
     <>
       <PageHeading
-        eyebrow="YOUR NEXT CHAPTER"
-        title="每一次准备，都更有底气。"
-        description="把真实经历讲清楚，让每一个亮点都有证据。"
+        eyebrow="PREPARATION"
+        title="面试准备概览"
+        description="从岗位要求定位证据，围绕你的项目练习追问。"
       >
         <Button variant="secondary" onClick={() => navigate('materials')}>
           <FileText size={16} />
