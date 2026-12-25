@@ -201,6 +201,73 @@ def test_judge_has_no_unisolated_fallback(monkeypatch):
         )
 
 
+def test_judge_replays_identical_inputs_across_languages(client, monkeypatch):
+    batches = []
+
+    def run(body, inputs):
+        batches.append(inputs)
+        return {"results": [{"status": "ok", "stdout": "0", "ms": 1}]}
+
+    monkeypatch.setattr(judge, "worker", run)
+    payload = dict(problem="peak", source="print(0)", language="python", seed=0)
+    for lang, seed in (("python", 0), ("javascript", 0), ("cpp", 7)):
+        r = client.post(
+            "/api/submissions", json={**payload, "language": lang, "seed": seed}
+        )
+        assert r.status_code == 200 and r.json()["seed"] == seed
+    assert batches[0] == batches[1] != batches[2]
+    for bad in (-1, 2**31, False, 1.5, "2"):
+        assert (
+            client.post("/api/submissions", json={**payload, "seed": bad}).status_code
+            == 422
+        )
+    assert len(batches) == 3
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (b"open //./pipe/dockerDesktopLinuxEngine: Access is denied.", "WSL"),
+        (
+            b"docker: Error response from daemon: No such image: offernote-judge:1",
+            "docker build",
+        ),
+        (b"other error", "判题容器不可用"),
+    ],
+)
+def test_docker_errors_offer_local_guidance(monkeypatch, failure, message):
+    monkeypatch.setattr(judge.shutil, "which", lambda _: "docker")
+    monkeypatch.setattr(
+        judge.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(
+            returncode=1, stderr=failure + b" private/path"
+        ),
+    )
+    with pytest.raises(HTTPException, match=message) as exc:
+        judge.worker(
+            judge.Submission(language="python", problem="peak", source="print(0)"), []
+        )
+    assert "private" not in exc.value.detail and exc.value.status_code == 503
+
+
+def test_judge_surfaces_uncertain_cleanup_on_timeout(monkeypatch):
+    calls = []
+
+    def timeout(args, **kwargs):
+        calls.append(args)
+        raise judge.subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(judge.shutil, "which", lambda _: "docker")
+    monkeypatch.setattr(judge.subprocess, "run", timeout)
+    with pytest.raises(HTTPException, match="无法确认") as info:
+        judge.worker(
+            judge.Submission(language="python", problem="peak", source="print(0)"), []
+        )
+    assert info.value.status_code == 504
+    assert calls[1] == ["docker", "rm", "-f", calls[0][3]]
+
+
 def test_docker_isolation_command(monkeypatch):
     monkeypatch.setattr(judge.shutil, "which", lambda _: "docker")
 

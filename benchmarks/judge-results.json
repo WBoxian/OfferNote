@@ -1,0 +1,169 @@
+[
+  {
+    "problem": "peak",
+    "language": "python",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 349,
+    "verdict": "accepted",
+    "stress_ms": 16.03
+  },
+  {
+    "problem": "peak",
+    "language": "javascript",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 645,
+    "verdict": "accepted",
+    "stress_ms": 32.39
+  },
+  {
+    "problem": "peak",
+    "language": "cpp",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 551,
+    "verdict": "accepted",
+    "stress_ms": 3.93
+  },
+  {
+    "problem": "peak",
+    "language": "java",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 1688,
+    "verdict": "accepted",
+    "stress_ms": 138.3
+  },
+  {
+    "problem": "trend",
+    "language": "python",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 326,
+    "verdict": "accepted",
+    "stress_ms": 16.04
+  },
+  {
+    "problem": "trend",
+    "language": "javascript",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 742,
+    "verdict": "accepted",
+    "stress_ms": 32.64
+  },
+  {
+    "problem": "trend",
+    "language": "cpp",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 454,
+    "verdict": "accepted",
+    "stress_ms": 3.97
+  },
+  {
+    "problem": "trend",
+    "language": "java",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 1576,
+    "verdict": "accepted",
+    "stress_ms": 114.64
+  },
+  {
+    "problem": "unique",
+    "language": "python",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 345,
+    "verdict": "accepted",
+    "stress_ms": 16.04
+  },
+  {
+    "problem": "unique",
+    "language": "javascript",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 636,
+    "verdict": "accepted",
+    "stress_ms": 32.47
+  },
+  {
+    "problem": "unique",
+    "language": "cpp",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 562,
+    "verdict": "accepted",
+    "stress_ms": 3.9
+  },
+  {
+    "problem": "unique",
+    "language": "java",
+    "passed": 13,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 1686,
+    "verdict": "accepted",
+    "stress_ms": 114.5
+  },
+  {
+    "problem": "peak",
+    "language": "python",
+    "passed": 0,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 344,
+    "verdict": "wrong_answer",
+    "truncated": false,
+    "case_kind": "sample"
+  },
+  {
+    "problem": "peak",
+    "language": "python",
+    "passed": 0,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 235,
+    "verdict": "runtime_error"
+  },
+  {
+    "problem": "peak",
+    "language": "cpp",
+    "passed": 0,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 217,
+    "verdict": "compile_error"
+  },
+  {
+    "problem": "peak",
+    "language": "python",
+    "passed": 0,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 2214,
+    "verdict": "time_limit"
+  },
+  {
+    "problem": "peak",
+    "language": "python",
+    "passed": 0,
+    "total": 13,
+    "seed": 20261225,
+    "ms": 233,
+    "verdict": "output_limit"
+  }
+]

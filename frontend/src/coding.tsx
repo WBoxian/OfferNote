@@ -30,12 +30,14 @@ const labels = {
   wrong_answer: '答案有误',
 }
 interface Grade {
+  seed: number
   passed: number
   total: number
   ms: number
   stress_ms?: number
   verdict: keyof typeof labels
   input?: string
+  truncated?: boolean
   expected?: string
   actual?: string
   message?: string
@@ -48,6 +50,7 @@ export function Coding() {
   const [language, setLanguage] = useState<Language>('python')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [grade, setGrade] = useState<Grade>()
+  const [lastSeed, setLastSeed] = useState<number>()
   const id = problem + '-' + language
   const source = drafts[id] ?? seed[language]
   useEffect(() => {
@@ -59,12 +62,13 @@ export function Coding() {
     setUnsaved(Object.keys(drafts).length > 0)
     return () => setUnsaved(false)
   }, [drafts, setUnsaved])
-  function submit() {
+  function submit(seed?: number) {
     setGrade(undefined)
-    run(
-      async () => setGrade(await api<Grade>('/submissions', 'POST', { language, problem, source })),
-      '正在独立容器中判题…',
-    )
+    run(async () => {
+      const result = await api<Grade>('/submissions', 'POST', { language, problem, source, seed })
+      setGrade(result)
+      setLastSeed(result.seed)
+    }, '正在独立容器中判题…')
   }
   const task = tasks[problem]
   return (
@@ -97,6 +101,7 @@ export function Coding() {
                   disabled={!!busy}
                   onClick={() => {
                     setProblem(k)
+                    setLastSeed(undefined)
                     setGrade(undefined)
                   }}
                 >
@@ -158,10 +163,21 @@ export function Coding() {
             />
             <div className="studio-between">
               <span>草稿仅保留在当前页面</span>
-              <Button disabled={!source.trim() || !!busy} onClick={submit}>
-                <Play size={15} />
-                提交判题
-              </Button>
+              <div className="practice-actions">
+                {lastSeed != null && (
+                  <Button
+                    variant="secondary"
+                    disabled={!source.trim() || !!busy}
+                    onClick={() => submit(lastSeed)}
+                  >
+                    复跑上组用例
+                  </Button>
+                )}
+                <Button disabled={!source.trim() || !!busy} onClick={() => submit()}>
+                  <Play size={15} />
+                  提交判题
+                </Button>
+              </div>
             </div>
             <div className={'judge-note ' + (grade?.verdict ?? '')} role="status">
               {grade ? (
@@ -178,11 +194,12 @@ export function Coding() {
                     <p>
                       总耗时 {grade.ms} ms{' '}
                       {grade.stress_ms != null && ' · 大样本 ' + grade.stress_ms + ' ms'}
+                      {' · 种子 ' + grade.seed}
                     </p>
                     {grade.message && <pre>{grade.message}</pre>}
                     {grade.input && (
                       <pre>
-                        输入 {grade.input}
+                        输入{grade.truncated ? '（前 320 个字符）' : ''} {grade.input}
                         {'\n'}期望 {grade.expected}
                         {'\n'}实际 {grade.actual || '无输出'}
                       </pre>

@@ -1,5 +1,6 @@
 """Offline acceptance test against the built React app and a disposable ASGI server."""
 
+import argparse
 from contextlib import contextmanager
 import json
 import os
@@ -115,7 +116,42 @@ def exercise(page, url):
     expect(page.locator(".transcript-pair")).to_have_count(2)
 
 
+def exercise_judge(page, url):
+    """Use the real local Docker judge, with one fixed set of cases across languages."""
+    sys.path.insert(0, str(ROOT / "benchmarks"))
+    from judge import PEAK
+
+    page.goto(url, wait_until="domcontentloaded")
+    page.get_by_role("button", name="离线练习", exact=True).click()
+    page.get_by_role("button", name="代码判题", exact=True).click()
+    code = page.get_by_label("源代码")
+    code.fill("print(0)")
+    with page.expect_response("**/submissions", timeout=50000) as attempt:
+        page.get_by_role("button", name="提交判题").click()
+    first = attempt.value.json()
+    assert first["verdict"] == "wrong_answer", first
+    expect(page.locator(".judge-note")).to_contain_text("答案有误")
+    page.get_by_label("编程语言").select_option("javascript")
+    code.fill(PEAK["javascript"])
+    with page.expect_response("**/submissions", timeout=50000) as retry:
+        page.get_by_role("button", name="复跑上组用例").click()
+    fixed = retry.value.json()
+    assert fixed["seed"] == first["seed"] == retry.value.request.post_data_json["seed"]
+    assert fixed["verdict"] == "accepted" and fixed["passed"] == fixed["total"] == 13
+    expect(page.locator(".judge-note")).to_contain_text("通过全部用例")
+    expect(page.locator(".judge-note")).to_contain_text(str(fixed["seed"]))
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
+    page.get_by_role("button", name="持续增长区间").click()
+    expect(page.get_by_role("button", name="复跑上组用例")).to_have_count(0)
+
+
 if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument(
+        "--judge", action="store_true", help="Check the local Docker judge in a browser"
+    )
+    judge_only = args.parse_args().judge
     with local_workbench() as url, sync_playwright() as play:
         browser = play.chromium.launch(channel=os.getenv("OFFERNOTE_BROWSER") or None)
         try:
@@ -126,10 +162,15 @@ if __name__ == "__main__":
                 "response",
                 lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None,
             )
-            exercise(page, url)
+            if judge_only:
+                exercise_judge(page, url)
+            else:
+                exercise(page, url)
             assert not errors, errors
         finally:
             browser.close()
     print(
-        "PASS: four turns, tool trace, feedback, three search modes, local review, mobile and reload."
+        "PASS: rejected answer, cross-language replay, 13 accepted cases and mobile layout."
+        if judge_only
+        else "PASS: four turns, tool trace, feedback, three search modes, local review, mobile and reload."
     )

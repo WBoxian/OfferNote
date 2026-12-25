@@ -43,6 +43,7 @@ class Submission(BaseModel):
     problem: Literal["peak", "trend", "unique"]
     language: Literal["python", "javascript", "java", "cpp"]
     source: str = Field(min_length=1, max_length=16000)
+    seed: int | None = Field(default=None, strict=True, ge=0, lt=2**31)
 
 
 def solve(problem, nums, k):
@@ -125,20 +126,44 @@ def worker(body, inputs):
             args, input=json.dumps(payload).encode(), capture_output=True, timeout=34
         )
         if p.returncode:
+            failure = p.stderr.lower()
+            if b"pipe" in failure and (
+                b"access is denied" in failure or "拒绝访问".encode() in failure
+            ):
+                raise HTTPException(
+                    503,
+                    "当前后端无法访问 Docker Desktop 管道。请核对运行环境，或在已启用 Docker 集成的 WSL 中运行后端。",
+                )
+            if b"no such image" in failure:
+                raise HTTPException(
+                    503,
+                    "缺少判题镜像，请在项目根目录执行 docker build -t offernote-judge:1 judge。",
+                )
             raise HTTPException(
                 503,
                 "判题容器不可用或超出资源限制。检查 Docker 和 offernote-judge:1 镜像。",
             )
         return json.loads(p.stdout)
     except subprocess.TimeoutExpired:
-        subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=8)
-        raise HTTPException(504, "本次运行已超时，判题容器已停止。") from None
+        try:
+            stopped = subprocess.run(
+                [docker, "rm", "-f", name], capture_output=True, timeout=8
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            stopped = None
+        if stopped and not stopped.returncode:
+            raise HTTPException(504, "本次运行已超时，判题容器已停止。") from None
+        raise HTTPException(
+            504, f"判题超时，无法确认容器 {name} 是否已停止。请检查 Docker。"
+        ) from None
     except (ValueError, OSError):
         raise HTTPException(503, "无法读取判题结果。") from None
 
 
-def grade(body, seed=None):
-    seed = seed if seed is not None else random.SystemRandom().randrange(2**31)
+def grade(body):
+    seed = (
+        body.seed if body.seed is not None else random.SystemRandom().randrange(2**31)
+    )
     suite = list(cases(body.problem, seed))
     start = perf_counter()
     if not SLOT.acquire(blocking=False):
@@ -174,6 +199,7 @@ def grade(body, seed=None):
                 **result,
                 "verdict": "wrong_answer",
                 "input": sample[:320],
+                "truncated": len(sample) > 320,
                 "expected": expected,
                 "actual": record["stdout"][:160],
                 "case_kind": kind,
