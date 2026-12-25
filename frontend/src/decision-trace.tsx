@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react'
 import { Badge, Panel } from './components'
 import type { Session } from './types'
 
@@ -13,7 +14,7 @@ const tools: Record<string, string> = {
   read_scoring_rubric: '读取评分量表',
 }
 
-export function DecisionLog({ session }: { session: Session }) {
+export function DecisionLog({ session, workspaceId }: { session: Session; workspaceId: string }) {
   const trace = session.trace ?? []
   const calls = trace.flatMap((entry) => entry.tools)
   const titles = new Map(session.topics?.map((topic) => [topic.id, topic.title]))
@@ -22,7 +23,18 @@ export function DecisionLog({ session }: { session: Session }) {
   return (
     <Panel
       title="面试决策记录"
-      description="仅统计本场已提交的步骤。展开工具记录可核对调用来源、读取主题和执行状态。"
+      description="仅统计本场已提交的步骤。导出时用编号代替主题，省略简历、问答和判断理由。"
+      action={
+        trace.length > 0 && (
+          <a
+            className="button secondary"
+            href={`/api/workspaces/${workspaceId}/sessions/${session.id}/export?kind=trace`}
+          >
+            <Download size={15} />
+            导出决策 JSON
+          </a>
+        )
+      }
     >
       <div className="agent-decision-list">
         <dl className="decision-metrics">

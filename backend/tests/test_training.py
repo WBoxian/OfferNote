@@ -11,7 +11,72 @@ from fastapi import HTTPException
 from app import judge, memory, transcripts
 from app.retrieval import QuestionBank, practice_question
 from app.turns import assess
-from workflow_fixtures import prepared, session, submit
+from workflow_fixtures import completed, prepared, session, submit
+
+
+def test_trace_download_hides_materials_and_session_identifiers(client):
+    w, s = completed(client, 4)
+    url = f"/api/workspaces/{w['id']}/sessions/{s['id']}/export"
+    assert client.get(url).headers["content-type"].startswith("text/markdown")
+    assert client.get(url + "?kind=raw").status_code == 422
+    response = client.get(url + "?kind=trace")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-disposition"].endswith('"offernote-trace.json"')
+    assert response.json()["mode"] == "demo"
+    steps = response.json()["steps"]
+    assert len(steps) == len(s["trace"]) == 5
+    assert steps[-1]["closure"] == "budget" and steps[-1]["action"] == "finish"
+    assert steps[0]["candidates"] and steps[0]["tools"][0]["topic"] == steps[0]["topic"]
+    assert steps[1]["action"] == "ask_followup" and steps[1]["duration_ms"] >= 0
+    for private in (
+        w["id"],
+        w["name"],
+        s["id"],
+        s["topics"][0]["id"],
+        s["topics"][0]["title"],
+        s["questions"][0]["text"],
+        s["turns"][0]["answer"],
+        s["trace"][0]["reason"],
+    ):
+        assert private not in response.text
+    other = prepared(client)
+    assert (
+        client.get(url.replace(w["id"], other["id"]) + "?kind=trace").status_code == 404
+    )
+    active = session(client, w)
+    assert (
+        client.get(url.replace(s["id"], active["id"]) + "?kind=trace").status_code
+        == 409
+    )
+
+
+def test_trace_whitelists_fields_even_when_a_tool_has_failed():
+    from app.export import decision_trace
+
+    private = "sensitive material"
+    event = dict(
+        action="switch_topic",
+        topic_id=private,
+        closure=private,
+        duration_ms=private,
+        reason=private,
+        card_id=private,
+        tools=[dict(name=private, topic_id=[private], status="error", origin=private)],
+    )
+    data = decision_trace(
+        dict(
+            mode=private,
+            topics=[{"id": private}],
+            trace=[event],
+            plan={"candidates": {private: [{"id": private}]}},
+        )
+    )
+    assert private not in json.dumps(data)
+    step = data["steps"][0]
+    assert step["topic"] == 1 and step["card"] is None
+    assert step["tools"] == [
+        dict(name="unknown", topic=None, success=False, origin="unknown")
+    ]
 
 
 def test_retrieval_contract(client):

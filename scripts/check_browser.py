@@ -1,6 +1,7 @@
 """Offline acceptance test against the built React app and a disposable ASGI server."""
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import socket
@@ -78,6 +79,13 @@ def exercise(page, url):
     trace.locator("summary").first.click()
     expect(trace).to_contain_text("主题参数")
     expect(trace).to_contain_text("离线规则")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="导出决策 JSON").click()
+    file = download.value
+    assert file.suggested_filename == "offernote-trace.json"
+    exported = file.path().read_text(encoding="utf8")
+    assert len(json.loads(exported)["steps"]) == 5
+    assert "手册版本" not in exported and data["id"] not in exported
     page.locator(".turn-card summary").nth(1).click()
     with page.expect_response("**/feedback/*") as feedback:
         click("允许复用")

@@ -1,4 +1,66 @@
+import re
+
 from fastapi.responses import Response
+
+
+def decision_trace(session):
+    """Project only committed, non-text fields. Never copy arbitrary tool arguments."""
+    topics = {t["id"]: i for i, t in enumerate(session.get("topics", []), 1)}
+    candidates = session.get("plan", {}).get("candidates", {})
+
+    def enum(value, allowed):
+        return value if value in allowed else "unknown"
+
+    def tool(event):
+        topic = event.get("topic_id")
+        return {
+            "name": enum(
+                event.get("name"),
+                ("read_material_evidence", "read_topic_history", "read_scoring_rubric"),
+            ),
+            "origin": enum(event.get("origin"), ("agent", "runtime")),
+            "topic": topics.get(topic) if isinstance(topic, str) else None,
+            "success": event.get("status") == "success",
+        }
+
+    steps = []
+    for event in session.get("trace", []):
+        key = event.get("topic_id")
+        ids = [
+            card["id"]
+            for card in candidates.get(key, [])
+            if re.fullmatch(r"[A-Z]{2}[0-9]{2}-[iv]", card["id"])
+        ]
+        step = {
+            "action": enum(
+                event.get("action"), ("switch_topic", "ask_followup", "finish")
+            ),
+            "topic": topics.get(key),
+            "closure": enum(
+                event.get("closure"),
+                (
+                    None,
+                    "sufficient",
+                    "knowledge_boundary",
+                    "no_progress",
+                    "budget",
+                    "user_finish",
+                ),
+            ),
+            "candidates": ids if event.get("action") == "switch_topic" else [],
+            "card": event["card_id"] if event.get("card_id") in ids else None,
+            "reused": bool(event.get("reused")),
+            "tools": [tool(t) for t in event.get("tools", [])],
+        }
+        for field in ("duration_ms", "decision_ms", "review_ms"):
+            if type(event.get(field)) is int:
+                step[field] = event[field]
+        steps.append(step)
+    return {
+        "version": 1,
+        "mode": enum(session.get("mode"), ("live", "demo")),
+        "steps": steps,
+    }
 
 
 def markdown_report(item, session):

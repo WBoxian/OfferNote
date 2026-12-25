@@ -1,6 +1,7 @@
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
@@ -12,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import demo
 from .demonstration_routes import register_demonstrations
-from .export import markdown_report
+from .export import decision_trace, markdown_report
 from .config import ModelConfigInput, save_config
 from .engine import Engine, ModelError, fingerprint, report, settings
 from .interview import answer_turn, end_interview, judge, new_session, reference_answers
@@ -368,11 +369,23 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
         return store.events(workspace_id, model_only=model_only)
 
     @app.get("/api/workspaces/{workspace_id}/sessions/{session_id}/export")
-    def export(workspace_id: str, session_id: str):
+    def export(
+        workspace_id: str,
+        session_id: str,
+        kind: Literal["markdown", "trace"] = "markdown",
+    ):
         item = store.get(workspace_id)
         session = get_session(item, session_id)
         if session["status"] != "completed":
             raise HTTPException(409, "请先结束面试并生成复盘。")
+        if kind == "trace":
+            return JSONResponse(
+                decision_trace(session),
+                headers={
+                    "Content-Disposition": 'attachment; filename="offernote-trace.json"',
+                    "Cache-Control": "no-store",
+                },
+            )
         return markdown_report(item, session)
 
     dist = ROOT / "frontend" / "dist"

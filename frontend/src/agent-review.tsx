@@ -400,7 +400,7 @@ export function AgentReview() {
             )}
             <Transcript session={s} />
           </Panel>
-          <DecisionLog session={s} />
+          <DecisionLog session={s} workspaceId={w.id} />
         </>
       )}
     </>
