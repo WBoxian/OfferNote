@@ -56,13 +56,33 @@ def local_workbench():
             thread.join(timeout=10)
 
 
+def open_practice(page, url, *, check_startup=False):
+    page.set_default_timeout(15000)
+    if check_startup:
+        # Keep the first workspace pending after settings arrive, even on fast runners.
+        pending = []
+        endpoint = "**/api/workspaces/demo-development"
+        page.route(endpoint, pending.append, times=1)
+        with page.expect_request(endpoint):
+            page.goto(url, wait_until="domcontentloaded")
+        expect(page.get_by_role("status")).to_contain_text("正在加载工作区")
+        expect(page.get_by_role("button", name="离线练习", exact=True)).to_have_count(0)
+        pending[0].continue_()
+    else:
+        page.goto(url, wait_until="domcontentloaded")
+    with page.expect_response("**/api/practice") as created:
+        page.get_by_role("main").get_by_role(
+            "button", name="离线练习", exact=True
+        ).click()
+    assert created.value.status == 201, created.value.status
+    expect(page.get_by_label("面试题目数量")).to_be_visible()
+
+
 def exercise(page, url):
     def click(label):
         page.get_by_role("button", name=label, exact=True).click()
 
-    page.set_default_timeout(15000)
-    page.goto(url, wait_until="domcontentloaded")
-    click("离线练习")
+    open_practice(page, url, check_startup=True)
     page.get_by_label("面试题目数量").select_option("4")
     click("开始本轮面试")
     editor = page.locator("#answer")
@@ -134,8 +154,7 @@ def exercise_judge(page, url):
     sys.path.insert(0, str(ROOT / "benchmarks"))
     from judge import PEAK
 
-    page.goto(url, wait_until="domcontentloaded")
-    page.get_by_role("button", name="离线练习", exact=True).click()
+    open_practice(page, url)
     page.get_by_role("button", name="代码判题", exact=True).click()
     code = page.get_by_label("源代码")
     code.fill("print(0)")
@@ -180,6 +199,10 @@ if __name__ == "__main__":
             else:
                 exercise(page, url)
             assert not errors, errors
+        except Exception:
+            if errors:
+                print("Browser or HTTP errors:", errors)
+            raise
         finally:
             browser.close()
     print(

@@ -45,6 +45,7 @@ const navigation: { id: Page; name: string; icon: typeof Activity }[] = [
 ]
 
 export default function App() {
+  const [initializing, setInitializing] = useState(true)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -166,7 +167,11 @@ export default function App() {
   }
   useEffect(() => {
     let ignore = false
-    Promise.all([api<WorkspaceSummary[]>('/workspaces'), api<Settings>('/settings')])
+    const signal = AbortSignal.timeout(15000)
+    Promise.all([
+      api<WorkspaceSummary[]>('/workspaces', 'GET', undefined, signal),
+      api<Settings>('/settings', 'GET', undefined, signal),
+    ])
       .then(async ([list, config]) => {
         if (ignore) return
         setWorkspaces(list)
@@ -177,6 +182,8 @@ export default function App() {
           const restored = await api<{ workspace: Workspace }>(
             `/workspaces/${saved}/resume`,
             'POST',
+            undefined,
+            signal,
           ).catch(() => null)
           if (ignore) return
           if (restored) {
@@ -186,7 +193,7 @@ export default function App() {
         }
         const id = list.find((item) => item.id === saved)?.id || list[0]?.id
         if (id) {
-          const item = await api<Workspace>(`/workspaces/${id}`)
+          const item = await api<Workspace>(`/workspaces/${id}`, 'GET', undefined, signal)
           if (!ignore) {
             setWorkspace(item)
             localStorage.setItem('offernote-workspace', id)
@@ -196,6 +203,9 @@ export default function App() {
       .catch((e) => {
         if (!ignore) setError(`无法连接本地服务：${e.message}。请确认后端已启动。`)
       })
+      .finally(() => {
+        if (!ignore) setInitializing(false)
+      })
     return () => {
       ignore = true
     }
@@ -204,6 +214,13 @@ export default function App() {
     if (newWorkspace) dialog.current?.showModal()
     else dialog.current?.close()
   }, [newWorkspace])
+
+  if (initializing)
+    return (
+      <main className="onboarding" role="status">
+        <Loading text="正在加载工作区…" />
+      </main>
+    )
 
   const effectiveMode = workspace?.demo_role ? 'live' : mode
 
@@ -463,7 +480,7 @@ export default function App() {
               <button className="mode-switch" onClick={() => navigate('settings')}>
                 <span className={`mode-indicator ${effectiveMode}`} />
                 {effectiveMode === 'demo'
-                  ? '离线练习'
+                  ? '离线模式'
                   : settings?.configured
                     ? '真实模型'
                     : '未配置模型'}
