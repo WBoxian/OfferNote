@@ -96,10 +96,23 @@ def exercise(page, url):
     )
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.body.scrollWidth <= window.innerWidth")
-    click("项目题库")
-    for label in ("关键词", "向量", "混合检索"):
-        click(label)
+    with page.expect_response("**/api/library") as first_search:
+        click("项目题库")
+    assert first_search.value.ok
+    for label, mode in (("关键词", "bm25"), ("向量", "dense"), ("混合检索", "hybrid")):
+        with page.expect_response("**/api/library") as result:
+            click(label)
+        assert result.value.ok and result.value.request.method == "POST"
+        assert result.value.json()["mode"] == mode
         expect(page.locator(".question-list button").first).to_be_visible(timeout=15000)
+    claim = page.get_by_label("按项目经历检索")
+    with page.expect_response("**/api/library") as result:
+        claim.select_option(index=1)
+    assert (
+        result.value.request.post_data_json["q"]
+        == data["snapshot"]["analysis"]["claims"][0]["quote"][:1800].strip()
+    )
+    assert "?" not in result.value.url
     click("实战复盘")
     page.get_by_label("面试逐字稿").fill(
         "问：你如何评估检索？\n答：统计标注样本的召回率。\n问：怎么处理重复文档？"

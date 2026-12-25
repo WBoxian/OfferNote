@@ -1,13 +1,19 @@
 """Practice and transcript endpoints, kept independent of model selection."""
 
 from typing import Literal
-from fastapi import HTTPException, Query
+from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .judge import Submission, grade, PROBLEMS
 from . import demo
 from .retrieval import bank
 from .transcripts import Meeting, Transcript, preview, review
+
+
+class LibraryQuery(BaseModel):
+    q: str = Field(min_length=1, max_length=1800)
+    mode: Literal["hybrid", "bm25", "dense"] = "hybrid"
+    limit: int = Field(default=5, ge=1, le=20)
 
 
 class Feedback(BaseModel):
@@ -24,13 +30,10 @@ def register_training(app, store, engine, get_session):
         item["analysis"] = engine.analyze(item, "demo")
         return store.save(item, item["revision"])
 
-    @app.get("/api/library")
-    def library(
-        q: str = Query(min_length=1, max_length=1800),
-        mode: Literal["hybrid", "bm25", "dense"] = "hybrid",
-        limit: int = Query(default=5, ge=1, le=20),
-    ):
-        return bank().search(q, limit, mode)
+    @app.post("/api/library")
+    def library(body: LibraryQuery):
+        # Queries can include résumé excerpts. Keep them out of URL access logs.
+        return bank().search(body.q, body.limit, body.mode)
 
     @app.get("/api/problems")
     def problems():

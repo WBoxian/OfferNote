@@ -40,7 +40,7 @@ export function Library() {
     let ignore = false
     setResult(undefined)
     setError('')
-    api<Result>('/library?' + new URLSearchParams({ q: term, mode, limit: '6' }))
+    api<Result>('/library', 'POST', { q: term, mode, limit: 6 })
       .then((data) => {
         if (!ignore) setResult(data)
       })

@@ -93,15 +93,27 @@ def test_retrieval_contract(client):
     assert practice_question("素描画展", hits) is None
     assert practice_question("如何用 BM25 做融合", hits)["scenario"] == "双路融合"
     for mode in ("dense", "hybrid", "bm25"):
-        result = client.get(
-            "/api/library", params={"q": "Redis", "mode": mode, "limit": 3}
+        result = client.post(
+            "/api/library", json={"q": "Redis", "mode": mode, "limit": 3}
         ).json()
         assert len(result["results"]) == 3 and result["mode"] == mode
         assert all(c["id"] for c in result["results"])
     assert (
-        client.get("/api/library", params={"q": "Redis", "limit": 100}).status_code
+        client.post("/api/library", json={"q": "Redis", "limit": 100}).status_code
         == 422
     )
+
+
+def test_lightweight_install_ignores_weights_without_runtime(tmp_path, monkeypatch):
+    from app import retrieval
+
+    monkeypatch.setattr(retrieval, "MODEL", tmp_path)
+    monkeypatch.setattr(retrieval, "find_spec", lambda name: None)
+    for file in ("tokenizer.json", "model_quantized.onnx"):
+        (tmp_path / file).touch()
+    index = QuestionBank()
+    assert index.encoder.name == "lsa-64"
+    assert index.rank("工具参数核对")
 
 
 def test_freeze_unique_cards_no_unrelated_prompt(client):

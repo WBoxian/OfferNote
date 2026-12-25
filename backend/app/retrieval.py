@@ -4,6 +4,7 @@ import csv
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from importlib.util import find_spec
 from math import log
 from pathlib import Path
 import re
@@ -136,6 +137,7 @@ class QuestionBank:
         if (
             kind == "bge"
             or kind == "auto"
+            and all(find_spec(name) for name in ("onnxruntime", "tokenizers"))
             and all(
                 (MODEL / file).is_file()
                 for file in ("tokenizer.json", "model_quantized.onnx")
