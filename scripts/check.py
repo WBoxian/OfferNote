@@ -15,7 +15,20 @@ if npm is None:
     )
 commands = [
     ([sys.executable, "-m", "pytest", "backend/tests", "-q", "--tb=short"], ROOT),
-    ([sys.executable, "-m", "ruff", "check", "backend", "scripts", "main.py"], ROOT),
+    (
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "backend",
+            "scripts",
+            "benchmarks",
+            "judge",
+            "main.py",
+        ],
+        ROOT,
+    ),
     (
         [
             sys.executable,
@@ -25,6 +38,8 @@ commands = [
             "--check",
             "backend",
             "scripts",
+            "benchmarks",
+            "judge",
             "main.py",
         ],
         ROOT,

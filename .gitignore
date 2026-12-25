@@ -6,6 +6,8 @@
 data/
 __pycache__/
 .pytest_cache/
+pytest-of-*/
+*.checkpoints/
 .ruff_cache/
 node_modules/
 frontend/dist/
@@ -14,6 +16,7 @@ frontend/dist/
 *.tsbuildinfo
 .cache/
 *.log
+.playwright-cli/
 *.pem
 .idea/
 .vscode/
