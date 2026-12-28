@@ -67,6 +67,7 @@ export interface Turn {
   question: Question
   answer: string
   answer_source?: string
+  retained_quote?: string
   feedback?: Feedback
   created_at: string
 }
@@ -109,7 +110,12 @@ export interface Session {
       next_practice?: string
     }
   >
-  plan?: { encoder: string; candidates: Record<string, Card[]> }
+  plan?: {
+    encoder: string
+    retrieval_ms?: number
+    lexical_only?: string[]
+    candidates: Record<string, Card[]>
+  }
   demonstration?: boolean
   workflow_version?: number
   budget?: { total_turns: number; max_topic_turns: number }
@@ -161,6 +167,7 @@ export interface Settings {
   default_mode: string
 }
 export interface RunEvent {
+  cache_write_tokens?: number | null
   name?: string
   id: string
   created_at: string
@@ -178,6 +185,7 @@ export interface RunEvent {
   output_tokens?: number | null
   usage_complete?: boolean
   repairs?: number
+  validation_errors?: { path: string; type: string }[]
   finish_reason?: string | null
 }
 
@@ -216,6 +224,15 @@ export interface InterviewTopic {
   reason: string
 }
 export interface DecisionTrace {
+  loop?: {
+    model_ms: number[]
+    tool_rounds: number
+    compressed: number
+    prior_chars: number
+    sent_chars: number
+    pinned: number
+    restored: number
+  }
   decision_ms?: number
   review_ms?: number
   duration_ms?: number

@@ -35,11 +35,7 @@ function LegacyReview() {
   const r = s?.report
   return (
     <>
-      <PageHeading
-        eyebrow="REFLECT. REFINE. REPEAT."
-        title="让这次练习，成为下次的进步。"
-        description="只复盘已经回答的内容，不把未覆盖主题判定为薄弱。"
-      >
+      <PageHeading title="面试复盘" description="只复盘已经回答的内容，不把未覆盖主题判定为薄弱。">
         {s && (
           <>
             <a
@@ -208,11 +204,7 @@ export function ActivityPage() {
   }
   return (
     <>
-      <PageHeading
-        eyebrow="EVERY STEP, TRACEABLE"
-        title="查看模型调用与消耗。"
-        description="按业务步骤汇总模型请求，保留未返回用量的记录。"
-      >
+      <PageHeading title="运行记录" description="按业务步骤汇总模型请求，保留未返回用量的记录。">
         <Button
           disabled={!!busy}
           variant="secondary"
@@ -242,7 +234,7 @@ export function ActivityPage() {
           {priced.length > 0 && (
             <>
               <br />
-              其中 {priced.length} 条可估价，按 GPT-5.3-Codex 标准价合计约
+              其中 {priced.length} 条可估价，按各自模型标准价合计约
               {' $' + priced.reduce((sum, e) => sum + (e.estimated_usd ?? 0), 0).toFixed(4)}
               ，以服务商账单为准。
             </>
@@ -280,12 +272,22 @@ export function ActivityPage() {
                       ? '用量未返回'
                       : `输入 ${e.input_tokens?.toLocaleString() ?? '—'} / 输出 ${e.output_tokens?.toLocaleString() ?? '—'}${e.usage_complete === false ? '（用量不完整）' : ''}`}
                   </p>
-                  {!!e.repairs && <p className="muted small">结构修正 {e.repairs} 次</p>}
+                  {!!e.repairs && <p className="muted small">请求修正 {e.repairs} 次</p>}
+                  {!!e.validation_errors?.length && (
+                    <p className="token-usage">
+                      最近一次校验未通过 ·{' '}
+                      {e.validation_errors
+                        .map((issue) => (issue.path || 'JSON') + ' (' + issue.type + ')')
+                        .join('、')}
+                    </p>
+                  )}
                   {e.model_requests != null && (
                     <p className="muted small">
                       请求 {e.model_requests} 次
                       {e.cached_input_tokens != null &&
-                        ' · 缓存输入 ' + e.cached_input_tokens.toLocaleString()}
+                        ' · 缓存读取 ' + e.cached_input_tokens.toLocaleString()}
+                      {!!e.cache_write_tokens &&
+                        ' · 缓存写入 ' + e.cache_write_tokens.toLocaleString()}
                       {e.estimated_usd != null && ' · 约 $' + e.estimated_usd.toFixed(4)}
                     </p>
                   )}
@@ -312,14 +314,13 @@ export function ActivityPage() {
   )
 }
 
-export function SettingsPage() {
+export function SettingsPage({ onDelete }: { onDelete: () => void }) {
   const { workspace, settings, mode, setMode, refreshSettings, run, busy } = useWorkbench()
   return (
     <>
       <PageHeading
-        eyebrow="MAKE IT YOURS"
-        title="选择适合你的准备方式。"
-        description="先保存本机模型配置并验证工具调用。Agent 开发示范使用真实模型，全程记录调用用量。"
+        title="模型与设置"
+        description="离线练习使用本地规则。真实面试、模型示范和连接检测会产生 API 费用。"
       >
         <Button
           variant="secondary"
@@ -361,9 +362,7 @@ export function SettingsPage() {
             <div>
               <strong>真实模型</strong>
               <p>
-                {settings?.configured
-                  ? `当前模型：${settings.model}`
-                  : '请在右侧填写并保存模型配置。'}
+                {settings?.configured ? `当前模型：${settings.model}` : '请填写并保存模型配置。'}
               </p>
             </div>
             {mode === 'live' && <CheckCircle2 size={19} />}
@@ -379,7 +378,7 @@ export function SettingsPage() {
             <h3>存储与恢复</h3>
             <p>
               材料与问答保存在 SQLite 和本地快照。启用 Redis 后还会同步至所配置的实例，快照最多保留
-              24 小时。
+              24 小时。笔记仅保存在当前浏览器，不发送给模型。
             </p>
           </div>
           <div>
@@ -397,6 +396,14 @@ export function SettingsPage() {
           </div>
         </div>
       </Panel>
+      {workspace && (
+        <div className="manage-workspace">
+          <span>当前工作区 · {workspace.name}</span>
+          <Button variant="danger" disabled={!!busy} onClick={onDelete}>
+            删除当前工作区
+          </Button>
+        </div>
+      )}
     </>
   )
 }

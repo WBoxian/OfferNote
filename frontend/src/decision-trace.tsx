@@ -9,6 +9,7 @@ const actions = {
 }
 
 const tools: Record<string, string> = {
+  read_turn: '回查完整回答',
   read_material_evidence: '核对材料',
   read_topic_history: '读取答题历史',
   read_scoring_rubric: '读取评分量表',
@@ -22,6 +23,7 @@ export function DecisionLog({ session, workspaceId }: { session: Session; worksp
   const timings = trace.flatMap((entry) => (entry.duration_ms == null ? [] : [entry.duration_ms]))
   return (
     <Panel
+      className="decision-section"
       title="面试决策记录"
       description="仅统计本场已提交的步骤。导出时用编号代替主题，省略简历、问答和判断理由。"
       action={
@@ -64,6 +66,14 @@ export function DecisionLog({ session, workspaceId }: { session: Session; worksp
             </dd>
           </div>
         </dl>
+        {session.plan && (
+          <p className="muted small">
+            备题检索 · {session.plan.encoder}
+            {session.plan.retrieval_ms != null && ' · ' + session.plan.retrieval_ms + ' ms'}
+            {!!session.plan.lexical_only?.length &&
+              ' · ' + session.plan.lexical_only.length + ' 个主题已回退到关键词匹配'}
+          </p>
+        )}
         {trace.map((entry, i) => (
           <article key={i}>
             <span className="step-index">{i + 1}</span>
@@ -83,6 +93,17 @@ export function DecisionLog({ session, workspaceId }: { session: Session; worksp
                   </span>
                 )}
               </div>
+              {entry.loop && (
+                <p className="muted small">
+                  决策请求 {entry.loop.model_ms.length} 次（{entry.loop.model_ms.join(' / ')} ms） ·
+                  工具往返 {entry.loop.tool_rounds} 轮
+                  {entry.loop.prior_chars > 0 &&
+                    ` · 早期回答 ${entry.loop.prior_chars} → ${entry.loop.sent_chars} 字`}
+                  {entry.loop.compressed > 0 &&
+                    ` · 节选 ${entry.loop.compressed} 轮，保护 ${entry.loop.pinned} 处原文`}
+                  {entry.loop.restored > 0 && ` · ${entry.loop.restored} 轮已还原全文`}
+                </p>
+              )}
               {entry.tools.length > 0 && (
                 <details className="decision-details">
                   <summary>

@@ -1,3 +1,4 @@
+import { Knowledge } from './knowledge'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Search, ScanSearch, BookOpenCheck, Layers3 } from 'lucide-react'
 import { api } from './api'
@@ -23,8 +24,44 @@ const examples = [
   '多轮 Agent 工具调用',
 ]
 
+const views = ['面试题库', '项目资料', '实时核实']
 export function Library() {
-  const { workspace: w, navigate } = useWorkbench()
+  const { workspace: w, navigate, busy } = useWorkbench()
+  const [view, setView] = useState(0)
+  return (
+    <section className="studio">
+      <PageHeading
+        title="项目题库"
+        description={
+          [
+            '输入项目难点或技术细节，查看适合追问的问题和召回依据。',
+            '在本机索引项目文档，查看证据原文，再选择用于回答或面试。',
+            '核实包版本与官方技术文档。只提交公开问题，避免填写个人信息。',
+          ][view]
+        }
+      >
+        <Button variant="secondary" onClick={() => navigate('interview')}>
+          模拟面试 <ArrowUpRight size={16} />
+        </Button>
+      </PageHeading>
+      <nav className="source-nav" aria-label="检索范围">
+        {views.map((name, i) => (
+          <button key={name} aria-pressed={view === i} disabled={!!busy} onClick={() => setView(i)}>
+            {name}
+          </button>
+        ))}
+      </nav>
+      {view === 0 ? (
+        <Bank />
+      ) : (
+        w && <Knowledge key={w.id + '-' + view} remote={view === 2} workspace={w} />
+      )}
+    </section>
+  )
+}
+
+function Bank() {
+  const { workspace: w } = useWorkbench()
   const [query, setQuery] = useState(examples[0])
   const [term, setTerm] = useState(examples[0])
   const [mode, setMode] = useState<Method>('hybrid')
@@ -54,16 +91,7 @@ export function Library() {
   const card = result?.results[selected]
   const claims = w?.analysis?.claims ?? []
   return (
-    <section className="studio">
-      <PageHeading
-        eyebrow="QUESTION LIBRARY"
-        title="项目题库"
-        description="输入项目难点或技术细节，查看适合追问的问题和召回依据。"
-      >
-        <Button variant="secondary" onClick={() => navigate('interview')}>
-          模拟面试 <ArrowUpRight size={16} />
-        </Button>
-      </PageHeading>
+    <>
       <section className="panel find-panel">
         <form
           className="finder"
@@ -176,8 +204,12 @@ export function Library() {
               </div>
               <p className="studio-foot">
                 <Layers3 size={15} />
-                {mode === 'bm25' ? 'BM25' : result?.encoder}
-                {mode === 'hybrid' ? ' · BM25 · RRF' : ''}
+                {result?.mode === 'bm25'
+                  ? mode === 'hybrid'
+                    ? '向量不可用 · 已改用 BM25'
+                    : 'BM25'
+                  : result?.encoder}
+                {result?.mode === 'hybrid' ? ' · BM25 · RRF' : ''}
               </p>
             </div>
           )}
@@ -190,6 +222,6 @@ export function Library() {
           </div>
         </aside>
       </div>
-    </section>
+    </>
   )
 }

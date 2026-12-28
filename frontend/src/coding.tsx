@@ -74,7 +74,6 @@ export function Coding() {
   return (
     <section className="studio">
       <PageHeading
-        eyebrow="CODE PRACTICE"
         title="代码判题"
         description="使用标准输入输出。提交后在本机 Docker 中编译运行，按参考解核对结果。"
       >

@@ -1,4 +1,6 @@
-import { Download, RefreshCw, ShieldCheck, Target } from 'lucide-react'
+import { useRef } from 'react'
+import { Notebook, type NoteEditor } from './notes'
+import { ArrowUpRight, ChevronDown, Download, RefreshCw, ShieldCheck, Target } from 'lucide-react'
 import { api, dateLabel } from './api'
 import { Badge, Button, EmptyState, Notice, PageHeading, Panel } from './components'
 import { useWorkbench } from './context'
@@ -37,7 +39,13 @@ function Evidence({ references, session }: { references: EvidenceRef[]; session:
   )
 }
 
-export function Transcript({ session }: { session: Session }) {
+export function Transcript({
+  session,
+  onNote,
+}: {
+  session: Session
+  onNote?: (entry: string) => void
+}) {
   const { workspace: w, busy, run, updateWorkspace } = useWorkbench()
   function vote(qid: string, value: 'keep' | 'dismiss') {
     if (!w) return
@@ -60,6 +68,7 @@ export function Transcript({ session }: { session: Session }) {
     <div className="turns-list">
       {session.turns.map((turn, i) => (
         <details
+          open={!!onNote && i === 0}
           id={`turn-${turn.id || turn.request_id}`}
           key={turn.request_id}
           className="turn-card"
@@ -68,6 +77,7 @@ export function Transcript({ session }: { session: Session }) {
             <span className="muted">{String(i + 1).padStart(2, '0')}</span>
             <strong>{turn.question.topic}</strong>
             <span className="turn-question-preview">{turn.question.text}</span>
+            <ChevronDown aria-hidden="true" />
           </summary>
           <div className="turn-body">
             <h3>{turn.question.text}</h3>
@@ -81,16 +91,35 @@ export function Transcript({ session }: { session: Session }) {
               </Badge>
             )}
             <p className="preserve-lines">{turn.answer}</p>
+            {turn.retained_quote && (
+              <div className="answer-mark">
+                <p>
+                  <b>保留原话</b> {turn.retained_quote}
+                </p>
+              </div>
+            )}
+            {onNote && (
+              <button
+                className="text-button excerpt"
+                onClick={() =>
+                  onNote(
+                    `第 ${i + 1} 题 · ${turn.question.topic}\n${turn.question.text}\n${turn.answer}`,
+                  )
+                }
+              >
+                记入笔记 <ArrowUpRight />
+              </button>
+            )}
             {session.status === 'completed' &&
               turn.id &&
               session.assessments?.[turn.id]?.status === 'verified' && (
-                <div className="turn-evidence">
-                  <strong>单轮评审 · {session.assessments[turn.id].score ?? '待核对'} / 4</strong>
+                <details className="turn-evidence">
+                  <summary>单轮评审 · {session.assessments[turn.id].score ?? '待核对'} / 4</summary>
                   <p>
                     「{session.assessments[turn.id].quote}」{session.assessments[turn.id].reason}
                   </p>
                   <p>{session.assessments[turn.id].next_practice}</p>
-                </div>
+                </details>
               )}
             {session.status === 'completed' &&
               !session.demonstration &&
@@ -118,10 +147,10 @@ export function Transcript({ session }: { session: Session }) {
             {session.report?.reference_answers
               ?.filter((a) => a.turn_id === turn.id)
               .map((a) => (
-                <section className="reference-answer" key={a.turn_id}>
-                  <h3>模型参考答案</h3>
+                <details className="reference-answer" key={a.turn_id}>
+                  <summary>模型参考答案</summary>
                   <p className="muted small">
-                    学习示范，技术结论需核对；个人贡献和项目数字请结合真实经历补充。
+                    请核实技术细节，按自己的经历补充个人贡献和项目数据。
                   </p>
                   <p className="preserve-lines">{a.answer}</p>
                   <strong>回答要点</strong>
@@ -140,9 +169,9 @@ export function Transcript({ session }: { session: Session }) {
                       </ul>
                     </>
                   )}
-                </section>
+                </details>
               ))}
-            <span className="muted small">{dateLabel(turn.created_at)}</span>
+            {!onNote && <span className="muted small">{dateLabel(turn.created_at)}</span>}
           </div>
         </details>
       ))}
@@ -151,6 +180,7 @@ export function Transcript({ session }: { session: Session }) {
 }
 
 export function AgentReview() {
+  const notes = useRef<NoteEditor>(null)
   const {
     workspace: w,
     sessionId,
@@ -172,11 +202,7 @@ export function AgentReview() {
   const r = s?.report
   return (
     <>
-      <PageHeading
-        eyebrow="EVIDENCE. REFLECTION. NEXT STEP."
-        title="让每一分，都有回答作依据。"
-        description="独立评审依据实际问答评分。未覆盖项保留为未评估，优缺点与建议关联原文。"
-      >
+      <PageHeading title="面试复盘" description="对照原始回答，记下需要补充的细节。">
         {s?.status === 'completed' && r && (
           <>
             <a
@@ -200,7 +226,6 @@ export function AgentReview() {
       </PageHeading>
       {!!available.length && (
         <div className="review-selector">
-          <span className="field-label">查看复盘</span>
           <select
             aria-label="选择复盘记录"
             value={s?.id || ''}
@@ -213,7 +238,9 @@ export function AgentReview() {
               </option>
             ))}
           </select>
-          <Badge>{s?.mode === 'demo' ? '离线演示' : '真实模型'}</Badge>
+          <span className="review-mode">
+            本场 · {s?.mode === 'demo' ? '离线演示' : s?.demonstration ? '模型示范' : '真实模型'}
+          </span>
         </div>
       )}
       {!s ? (
@@ -231,175 +258,184 @@ export function AgentReview() {
         <Notice>本场尚未形成评审报告。</Notice>
       ) : (
         <>
-          <section className="agent-score-hero">
-            <div>
-              <span className="eyebrow">
-                {s.mode === 'demo' ? 'DEMO · NO SCORE' : 'INTERVIEW REVIEW'}
-              </span>
-              <h2>
-                {s.mode === 'demo'
-                  ? '演示流程已完成'
-                  : r.total_score == null
-                    ? '尚未形成有效综合分'
-                    : '本场参考综合分'}
-              </h2>
-              <p>{r.summary}</p>
-              <span className="muted small">
-                已回答 {r.answered} 轮 · 评分契约 {r.rubric_version}
-              </span>
-            </div>
-            <div className="agent-total">
-              <strong>{r.total_score ?? '—'}</strong>
-              <span>/ 100</span>
-              <p>已评估权重 {r.covered_weight ?? 0}%</p>
-            </div>
-          </section>
-          <Notice>
-            {s.demonstration && '模型示范面试：虚构材料与示范作答，不评价使用者本人能力。'}{' '}
-            {r.demo_notice} {r.scope} 已评估权重不足 60% 时不显示综合分。
-          </Notice>
-          {r.warnings?.map((t) => (
-            <Notice key={t}>{t}</Notice>
-          ))}
-          <div className="agent-dimension-grid">
-            {r.scores?.map((score) => (
-              <article className="panel agent-dimension" key={score.dimension}>
-                <div className="row-between">
-                  <h3>{score.label}</h3>
-                  <span className="muted small">权重 {score.weight}%</span>
+          <div className="folio-columns review-spread" key={s.id}>
+            <section className="reader">
+              <h2>逐题回顾</h2>
+              {s.mode === 'live' && (!r.reference_answers?.length || r.reference_answers_error) && (
+                <div className="reference-retry">
+                  <p className="muted">
+                    {r.reference_answers_error || '这份历史报告尚未生成参考答案。'}
+                  </p>
+                  <Button
+                    disabled={!!busy}
+                    onClick={() =>
+                      run(
+                        async () =>
+                          updateWorkspace(
+                            await api<Workspace>(
+                              `/workspaces/${w.id}/sessions/${s.id}/reference-answers`,
+                              'POST',
+                            ),
+                          ),
+                        '正在逐题生成参考答案…',
+                      )
+                    }
+                  >
+                    生成参考答案
+                  </Button>
                 </div>
-                <strong>
-                  {score.score ?? '—'}
-                  <small>{score.score == null ? '未评估' : '/ 4'}</small>
-                </strong>
-                <div className={`agent-score-bar ${score.score == null ? 'empty' : ''}`}>
-                  <span style={{ width: `${((score.score ?? 0) / 4) * 100}%` }} />
-                </div>
-                <p>{score.reason}</p>
-                <Evidence references={score.evidence} session={s} />
-              </article>
-            ))}
+              )}
+
+              <Transcript session={s} onNote={(entry) => notes.current?.append(entry)} />
+            </section>
+            <div className="margin-notes">
+              <section className="review-summary-text">
+                <h2>本场小结</h2>
+                {s.mode === 'demo' ? (
+                  <p>已完成 {r.answered} 轮离线练习，本场不评分。</p>
+                ) : (
+                  <>
+                    {r.total_score != null && (
+                      <p className="score-line">
+                        <strong>{r.total_score}</strong> / 100
+                      </p>
+                    )}
+                    <p>{r.summary}</p>
+                    <p className="small muted">
+                      已回答 {r.answered} 轮 · 已评估权重 {r.covered_weight ?? 0}%
+                    </p>
+                    <a className="text-button" href="#rating">
+                      查看六维评审 <ArrowUpRight />
+                    </a>
+                  </>
+                )}
+              </section>
+              <Notebook workspace={w.id} session={s.id} ref={notes} />
+            </div>
           </div>
-          <div className="agent-findings-grid">
-            {[
-              {
-                title: '本场表现出的优点',
-                items: r.strengths || [],
-                empty: '本场尚无带有效回答证据的优点判断。',
-                icon: ShieldCheck,
-              },
-              {
-                title: '需要改进的部分',
-                items: r.weaknesses || [],
-                empty: '本场尚无带有效回答证据的薄弱点判断。',
-                icon: Target,
-              },
-            ].map((group) => (
-              <Panel key={group.title} title={group.title}>
-                <div className="agent-findings">
-                  {!group.items.length ? (
-                    <p className="muted">{group.empty}</p>
+          {s.mode === 'live' && (
+            <>
+              <h2 id="rating" className="report-heading">
+                六维评审
+              </h2>
+              <Notice>
+                {s.demonstration && '模型示范面试：虚构材料与示范作答，不评价使用者本人能力。'}{' '}
+                {r.demo_notice} {r.scope} 已评估权重不足 60% 时不显示综合分。评分规则{' '}
+                {r.rubric_version}。
+              </Notice>
+              {r.warnings?.map((t) => (
+                <Notice key={t}>{t}</Notice>
+              ))}
+              <div className="agent-dimension-grid">
+                {r.scores?.map((score) => (
+                  <article className="panel agent-dimension" key={score.dimension}>
+                    <div className="row-between">
+                      <h3>{score.label}</h3>
+                      <span className="muted small">权重 {score.weight}%</span>
+                    </div>
+                    <strong>
+                      {score.score ?? '—'}
+                      <small>{score.score == null ? '未评估' : '/ 4'}</small>
+                    </strong>
+                    <div className={`agent-score-bar ${score.score == null ? 'empty' : ''}`}>
+                      <span style={{ width: `${((score.score ?? 0) / 4) * 100}%` }} />
+                    </div>
+                    <p>{score.reason}</p>
+                    <Evidence references={score.evidence} session={s} />
+                  </article>
+                ))}
+              </div>
+              <div className="agent-findings-grid">
+                {[
+                  {
+                    title: '本场表现出的优点',
+                    items: r.strengths || [],
+                    empty: '本场尚无带有效回答证据的优点判断。',
+                    icon: ShieldCheck,
+                  },
+                  {
+                    title: '需要改进的部分',
+                    items: r.weaknesses || [],
+                    empty: '本场尚无带有效回答证据的薄弱点判断。',
+                    icon: Target,
+                  },
+                ].map((group) => (
+                  <Panel key={group.title} title={group.title}>
+                    <div className="agent-findings">
+                      {!group.items.length ? (
+                        <p className="muted">{group.empty}</p>
+                      ) : (
+                        group.items.map((finding, i) => (
+                          <article key={i}>
+                            <h3>
+                              <group.icon size={16} />
+                              {finding.text}
+                            </h3>
+                            <Evidence references={finding.evidence} session={s} />
+                          </article>
+                        ))
+                      )}
+                    </div>
+                  </Panel>
+                ))}
+              </div>
+              <Panel title="下一步改进计划" description="按优先级练习，再用新一轮面试检查进步。">
+                <div className="agent-improvements">
+                  {!r.improvements?.length ? (
+                    <p className="muted">本场暂无通过证据校验的具体改进计划。</p>
                   ) : (
-                    group.items.map((finding, i) => (
+                    r.improvements.map((item, i) => (
                       <article key={i}>
-                        <h3>
-                          <group.icon size={16} />
-                          {finding.text}
-                        </h3>
-                        <Evidence references={finding.evidence} session={s} />
+                        <div className="row-between">
+                          <h3>
+                            {i + 1}. {item.title}
+                          </h3>
+                          <Badge>
+                            {
+                              {
+                                high: '优先处理',
+                                medium: '继续练习',
+                                low: '进一步完善',
+                              }[item.priority]
+                            }
+                          </Badge>
+                        </div>
+                        <p>{item.detail}</p>
+                        <div className="agent-exercise">
+                          <strong>练习与验证</strong>
+                          <p>{item.exercise}</p>
+                        </div>
+                        <Evidence references={item.evidence} session={s} />
                       </article>
                     ))
                   )}
                 </div>
               </Panel>
-            ))}
-          </div>
-          <Panel title="下一步改进计划" description="按优先级练习，再用新一轮面试检查进步。">
-            <div className="agent-improvements">
-              {!r.improvements?.length ? (
-                <p className="muted">本场暂无通过证据校验的具体改进计划。</p>
-              ) : (
-                r.improvements.map((item, i) => (
-                  <article key={i}>
-                    <div className="row-between">
-                      <h3>
-                        {i + 1}. {item.title}
-                      </h3>
-                      <Badge>
-                        {
-                          {
-                            high: '优先处理',
-                            medium: '继续练习',
-                            low: '进一步完善',
-                          }[item.priority]
-                        }
-                      </Badge>
-                    </div>
-                    <p>{item.detail}</p>
-                    <div className="agent-exercise">
-                      <strong>练习与验证</strong>
-                      <p>{item.exercise}</p>
-                    </div>
-                    <Evidence references={item.evidence} session={s} />
-                  </article>
-                ))
-              )}
-            </div>
-          </Panel>
-          <Panel title="主题覆盖与结束依据" description="未作答的主题不参与评分。">
-            <div className="agent-topic-report">
-              {s.topics?.map((topic) => {
-                const score = r.topics?.find((x) => x.topic_id === topic.id)
-                return (
-                  <article key={topic.id}>
-                    <div className="row-between">
-                      <h3>{topic.title}</h3>
-                      <Badge>{score?.score == null ? '未评估' : `${score.score} / 4`}</Badge>
-                    </div>
-                    <p>{score?.reason || '未覆盖到该主题，不作为能力判断。'}</p>
-                    <span className="muted small">
-                      {topic.closure ? closureLabels[topic.closure] || topic.closure : '本场未覆盖'}
-                      {topic.reason && ` · ${topic.reason}`}
-                    </span>
-                    {score && <Evidence references={score.evidence} session={s} />}
-                  </article>
-                )
-              })}
-            </div>
-          </Panel>
-          <Panel
-            title="逐题复盘与参考答案"
-            description="展开每道问题，对照原始回答、模型参考答案、回答要点与常见误区。"
-          >
-            {s.mode === 'live' && (!r.reference_answers?.length || r.reference_answers_error) && (
-              <div className="reference-retry">
-                <p className="muted">
-                  {r.reference_answers_error || '这份历史报告尚未生成参考答案。'}
-                </p>
-                <Button
-                  disabled={!!busy}
-                  onClick={() =>
-                    run(
-                      async () =>
-                        updateWorkspace(
-                          await api<Workspace>(
-                            `/workspaces/${w.id}/sessions/${s.id}/reference-answers`,
-                            'POST',
-                          ),
-                        ),
-                      '正在逐题生成参考答案…',
+              <Panel title="主题覆盖与结束依据" description="未作答的主题不参与评分。">
+                <div className="agent-topic-report">
+                  {s.topics?.map((topic) => {
+                    const score = r.topics?.find((x) => x.topic_id === topic.id)
+                    return (
+                      <article key={topic.id}>
+                        <div className="row-between">
+                          <h3>{topic.title}</h3>
+                          <Badge>{score?.score == null ? '未评估' : `${score.score} / 4`}</Badge>
+                        </div>
+                        <p>{score?.reason || '未覆盖到该主题，不作为能力判断。'}</p>
+                        <span className="muted small">
+                          {topic.closure
+                            ? closureLabels[topic.closure] || topic.closure
+                            : '本场未覆盖'}
+                          {topic.reason && ` · ${topic.reason}`}
+                        </span>
+                        {score && <Evidence references={score.evidence} session={s} />}
+                      </article>
                     )
-                  }
-                >
-                  生成参考答案
-                </Button>
-              </div>
-            )}
-            {s.mode === 'demo' && (
-              <p className="muted">演示模式保留问答记录；真实模型模式会生成逐题参考答案。</p>
-            )}
-            <Transcript session={s} />
-          </Panel>
+                  })}
+                </div>
+              </Panel>
+            </>
+          )}
           <DecisionLog session={s} workspaceId={w.id} />
         </>
       )}

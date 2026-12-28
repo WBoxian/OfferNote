@@ -6,7 +6,17 @@ import { useWorkbench } from './context'
 import type { Workspace } from './types'
 
 export function Materials() {
-  const { workspace: w, updateWorkspace, run, busy, mode, navigate, setUnsaved } = useWorkbench()
+  const {
+    workspace: w,
+    settings,
+    updateWorkspace,
+    run,
+    busy,
+    mode,
+    navigate,
+    setUnsaved,
+    setSessionId,
+  } = useWorkbench()
   const [resume, setResume] = useState(w?.resume || '')
   const [job, setJob] = useState(w?.job || '')
   const [fileNotice, setFileNotice] = useState('')
@@ -20,20 +30,36 @@ export function Materials() {
   }, [resume, job, w, setUnsaved])
   if (!w) return null
   const dirty = resume !== w.resume || job !== w.job
+  const example = !!w.demo_role
+  const needsModel = mode === 'live' && !settings?.configured
   async function save(analyze = false) {
     await run(
       async () => {
-        const saved = await api<Workspace>(`/workspaces/${w!.id}/materials`, 'PUT', { resume, job })
+        const saved = example
+          ? analyze
+            ? w!
+            : await api<Workspace>('/workspaces', 'POST', {
+                name: `我的材料 · ${w!.name}`.slice(0, 80),
+                role: w!.role,
+                materials: { resume, job },
+              })
+          : await api<Workspace>(`/workspaces/${w!.id}/materials`, 'PUT', { resume, job })
         updateWorkspace(saved)
+        if (saved.id !== w!.id) setSessionId('')
         setUnsaved(false)
         if (analyze) {
           updateWorkspace(
-            await api<Workspace>(`/workspaces/${w!.id}/analyze`, 'POST', {
+            await api<Workspace>(`/workspaces/${saved.id}/analyze`, 'POST', {
               mode,
             }),
           )
           navigate('materials')
-        } else setFileNotice('材料已保存。修改后的材料需要重新分析。')
+        } else
+          setFileNotice(
+            example
+              ? '已保存到独立工作区，示例保持原样。现在可以分析你的材料。'
+              : '材料已保存。修改后的材料需要重新分析。',
+          )
       },
       analyze ? '保存材料并核对原文证据…' : '正在保存材料…',
     )
@@ -41,20 +67,37 @@ export function Materials() {
   return (
     <>
       <PageHeading
-        eyebrow="START WITH YOUR STORY"
-        title="真实的材料，是准备的起点。"
-        description="一份简历，一个目标岗位。先把原文保留下来，再分析差距。"
+        title="材料与岗位"
+        description={
+          example
+            ? '这里是虚构示例。编辑后请存为个人副本，再分析自己的材料。'
+            : mode === 'live'
+              ? '核对原文后再分析。分析会把两份材料发送给配置的模型。'
+              : '对照你的项目经历和岗位要求，先从能举出实例的部分开始。'
+        }
       >
-        <Button variant="secondary" disabled={!!busy || !dirty} onClick={() => save()}>
-          保存材料{dirty && <span className="unsaved-dot" />}
-        </Button>
         <Button
-          disabled={!!busy || resume.trim().length < 30 || job.trim().length < 20}
-          onClick={() => save(true)}
+          variant={example ? 'primary' : 'secondary'}
+          disabled={!!busy || (!example && !dirty)}
+          onClick={() => save()}
         >
-          <Sparkles size={16} />
-          保存并分析
+          {example ? '存为个人副本' : '保存材料'}
+          {dirty && <span className="unsaved-dot" />}
         </Button>
+        {example && dirty ? null : needsModel ? (
+          <Button variant="secondary" onClick={() => navigate('settings')}>
+            配置真实模型
+          </Button>
+        ) : (
+          <Button
+            variant={example ? 'secondary' : 'primary'}
+            disabled={!!busy || resume.trim().length < 30 || job.trim().length < 20}
+            onClick={() => save(true)}
+          >
+            <Sparkles size={16} />
+            {example ? '用模型分析示例' : '保存并分析'}
+          </Button>
+        )}
       </PageHeading>
       <div className="editor-grid">
         <Panel
@@ -145,7 +188,7 @@ function PreparationSuggestions() {
     <section className="preparation-results" aria-label="分析结果与准备重点">
       <Panel
         title="分析结果与准备重点"
-        description="把分析变成下一步准备；材料未覆盖不等于能力不足。"
+        description="先核对岗位要求，再补充经历中缺少的证据。"
         action={
           <Button disabled={!!busy} onClick={() => startInterview()}>
             <Play size={15} />

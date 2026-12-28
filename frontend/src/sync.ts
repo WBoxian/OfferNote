@@ -1,3 +1,4 @@
+import { bindSocket } from './jobs'
 import { useEffect, useEffectEvent, type RefObject } from 'react'
 import { api } from './api'
 import type { Workspace } from './types'
@@ -42,22 +43,59 @@ export function useWorkspaceSync(
     let active = true
     let source: EventSource | undefined
     const prefix = `/api/workspaces/${id}`
-    function receive(event: MessageEvent) {
-      if (active) void onRevision(id!, JSON.parse(event.data).revision)
+    let timer: number | undefined
+    function poll() {
+      if (!active || timer !== undefined) return
+      source?.close()
+      async function tick() {
+        try {
+          const data = await api<{ revision: number | null }>(`/workspaces/${id}/revision`)
+          if (active) await onRevision(id!, data.revision)
+        } catch {
+          /* Local connection health is shown in the header. */
+        }
+        if (active) timer = window.setTimeout(tick, 5000)
+      }
+      timer = window.setTimeout(tick, 200)
     }
-    const socket = new WebSocket(
-      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${prefix}/sync`,
-    )
-    socket.onmessage = receive
-    socket.onclose = () => {
+    function receive(event: MessageEvent) {
       if (!active) return
-      source = new EventSource(prefix + '/progress')
-      source.onmessage = receive
+      try {
+        const data = JSON.parse(event.data)
+        if (data.revision === null || Number.isInteger(data.revision))
+          void onRevision(id!, data.revision)
+      } catch {
+        /* Ignore unknown events. */
+      }
+    }
+    function fallback() {
+      if (!active || source) return
+      try {
+        source = new EventSource(prefix + '/progress')
+        source.onmessage = receive
+        source.onerror = poll
+      } catch {
+        poll()
+      }
+    }
+    let socket: WebSocket | undefined
+    let release: (() => void) | undefined
+    try {
+      socket = new WebSocket(
+        `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${prefix}/sync`,
+      )
+      release = bindSocket(id, socket)
+      socket.onmessage = receive
+      socket.onclose = fallback
+    } catch {
+      fallback()
     }
     return () => {
       active = false
-      socket.close()
+      release?.()
+      socket?.close()
       source?.close()
+      window.clearTimeout(timer)
     }
   }, [id])
 }

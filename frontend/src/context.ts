@@ -1,6 +1,12 @@
 import { createContext, useContext } from 'react'
 import type { Mode, Page, Settings, Workspace } from './types'
 
+export interface SourceSelection {
+  q: string
+  mode: 'hybrid' | 'bm25' | 'dense'
+  stamp: string
+  source_id?: string
+}
 export interface WorkbenchContext {
   workspace: Workspace | null
   settings: Settings | null
@@ -16,6 +22,7 @@ export interface WorkbenchContext {
     sourceSessionId?: string,
     maxTopicTurns?: number,
     demonstration?: boolean,
+    selectedSources?: SourceSelection,
   ) => void
   setUnsaved: (value: boolean) => void
   sessionId: string

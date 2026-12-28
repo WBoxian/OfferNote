@@ -1,11 +1,12 @@
+import { StopJob } from './stop-job'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, LoaderCircle, MessageSquareText, Play, ShieldCheck } from 'lucide-react'
+import { ArrowRight, LoaderCircle, Play, ShieldCheck, Bookmark, X } from 'lucide-react'
 import { api, dateLabel, streamDemonstrationAnswer } from './api'
 import { Badge, Button, EmptyState, Notice, PageHeading, Panel } from './components'
 import { useWorkbench } from './context'
 import type { Workspace } from './types'
 import { ReportPending, useReportPoll } from './report-status'
-import './agent-interview.css'
+import { PreparationActions } from './overview'
 import { Transcript } from './agent-review'
 
 type DemonstrationDraft = { question_id: string; answer: string }
@@ -55,6 +56,8 @@ export function AgentInterview() {
     setUnsaved,
   } = useWorkbench()
   const [answer, setAnswer] = useState('')
+  const [selection, setSelection] = useState('')
+  const [marked, setMarked] = useState('')
   const [count, setCount] = useState(w?.demo_role === 'development' ? 4 : 12)
   const [generating, setGenerating] = useState(false)
   const [generationError, setGenerationError] = useState('')
@@ -64,7 +67,7 @@ export function AgentInterview() {
   const editor = useRef<HTMLTextAreaElement>(null)
   const followOutput = useRef(true)
   const [maxTopic, setMaxTopic] = useState(6)
-  const request = useRef({ question: '', answer: '', id: '' })
+  const request = useRef({ question: '', answer: '', marked: '', id: '' })
   const s =
     w?.sessions.find((x) => x.id === sessionId) ||
     w?.sessions
@@ -82,6 +85,8 @@ export function AgentInterview() {
   const poll = useReportPoll(s)
   useEffect(() => {
     setAnswer('')
+    setMarked('')
+    setSelection('')
     readyQuestion.current = ''
     followOutput.current = true
     setGenerationError('')
@@ -140,16 +145,22 @@ export function AgentInterview() {
       (isDemonstration && readyQuestion.current !== question.id)
     )
       return
-    if (request.current.question !== question.id || request.current.answer !== answer)
+    if (
+      request.current.question !== question.id ||
+      request.current.answer !== answer ||
+      request.current.marked !== marked
+    )
       request.current = {
         question: question.id,
         answer,
+        marked,
         id: crypto.randomUUID(),
       }
     await run(async () => {
       updateWorkspace(
         await api<Workspace>(`/workspaces/${w!.id}/sessions/${s.id}/answers`, 'POST', {
           answer,
+          retained_quote: marked,
           question_id: question.id,
           request_id: request.current.id,
           expected_revision: w!.revision,
@@ -162,76 +173,69 @@ export function AgentInterview() {
   return (
     <>
       <PageHeading
-        eyebrow="FOLLOW THE EVIDENCE"
-        title="把经历，一层层讲清楚。"
-        description="同一主题持续深挖，摸清证据与能力边界后再换题。评分在面试结束后统一展示。"
+        title="模拟面试"
+        description={s?.status === 'active' ? w.role : '选择整场轮数和单个主题的追问上限。'}
       >
-        <select
-          className="compact-select"
-          aria-label="选择面试记录"
-          value={s?.id || ''}
-          onChange={(e) => {
-            if (leaveDraft()) {
-              setAnswer('')
-              setUnsaved(false)
-              setSessionId(e.target.value)
-            } else e.target.value = s?.id || ''
-          }}
-        >
-          <option value="">选择面试记录</option>
-          {w.sessions
-            .slice()
-            .reverse()
-            .map((x) => (
-              <option key={x.id} value={x.id}>
-                {dateLabel(x.created_at)} ·{' '}
-                {x.status === 'active'
-                  ? '进行中'
-                  : x.status === 'awaiting_report'
-                    ? '评审中'
-                    : '已完成'}
-                {x.workflow_version !== 2 ? ' · 旧版' : ''}
-              </option>
-            ))}
-        </select>
-        <Button
-          variant="secondary"
-          disabled={!!busy || !w.analysis}
-          onClick={() => {
-            if (leaveDraft()) startInterview('all', count, undefined, maxTopic)
-          }}
-        >
-          <Play size={15} />
-          新一轮面试
-        </Button>
+        {w.sessions.length > 0 && (
+          <>
+            <select
+              className="compact-select"
+              aria-label="选择面试记录"
+              value={s?.id || ''}
+              onChange={(e) => {
+                if (leaveDraft()) {
+                  setAnswer('')
+                  setUnsaved(false)
+                  setSessionId(e.target.value)
+                } else e.target.value = s?.id || ''
+              }}
+            >
+              <option value="">选择面试记录</option>
+              {w.sessions
+                .slice()
+                .reverse()
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {dateLabel(x.created_at)} ·{' '}
+                    {x.status === 'active'
+                      ? '进行中'
+                      : x.status === 'awaiting_report'
+                        ? '评审中'
+                        : '已完成'}
+                    {x.workflow_version !== 2 ? ' · 旧版' : ''}
+                  </option>
+                ))}
+            </select>
+            <Button
+              variant="secondary"
+              disabled={!!busy || !w.analysis}
+              onClick={() => {
+                if (leaveDraft()) startInterview('all', count, undefined, maxTopic)
+              }}
+            >
+              <Play size={15} />
+              新一轮面试
+            </Button>
+          </>
+        )}
       </PageHeading>
-      {w.demo_role === 'development' && !s && (
-        <Panel
-          title="真实模型示范 · Agent 开发"
-          description="虚构材料，模型示范作答；阅读后逐轮提交，最后体验真实评分与复盘。"
-        >
-          <Button disabled={!!busy} onClick={() => startInterview('all', 4, undefined, 3, true)}>
-            <Play size={16} />
-            开始真实示范（4轮）
-          </Button>
-        </Panel>
-      )}
       {isDemonstration && (
         <Notice>
           这是一场模型示范面试，不评价你的能力。进入每题后自动生成示范回答，阅读后点击提交；问题、回答和复盘均来自真实模型调用，不保证固定分数。
         </Notice>
       )}
-      {!s ? (
-        <div className="interview-start panel">
-          <div className="start-illustration">
-            <MessageSquareText size={34} />
-            <span>01</span>
+      {!s && w.demo_role ? (
+        <section className="interview-start">
+          <h2>{w.role}</h2>
+          <p>离线练习使用固定规则。真实示范由模型生成问题、示范回答和评审，会产生 API 费用。</p>
+          <div className="folio-actions">
+            <PreparationActions item={w} />
           </div>
-          <span className="eyebrow">ADAPTIVE INTERVIEW</span>
-          <h2>问到细节，也尊重真实边界。</h2>
-          <p>
-            问题由你的回答推动。面试官会核对材料、回看同一主题的历史，再决定继续深挖或切换主题。
-          </p>
+        </section>
+      ) : !s ? (
+        <section className="interview-start">
+          <h2>{w.role}</h2>
+          <p>每轮围绕一个问题作答，面试结束后可以逐题复盘。</p>
           <div className="interview-options">
             <label>
               整场题目预算
@@ -269,8 +273,12 @@ export function AgentInterview() {
             <Play size={16} />
             开始本轮面试
           </Button>
-          {!w.analysis && <p>请先保存材料并完成证据分析。</p>}
-        </div>
+          {!w.analysis && (
+            <button className="text-button" onClick={() => navigate('materials')}>
+              先保存并分析材料 <ArrowRight />
+            </button>
+          )}
+        </section>
       ) : s.status === 'awaiting_report' ? (
         <ReportPending session={s} error={poll.error} onRetry={poll.restart} />
       ) : s.status === 'completed' ? (
@@ -327,17 +335,32 @@ export function AgentInterview() {
               }
               action={<span className="topic-label">{question?.topic}</span>}
             >
-              <div className="interviewer-label">
-                <span className="interviewer-avatar">N</span>
-                <div>
-                  <strong>OfferNote 面试官</strong>
-                  <span>依据你的回答，决定下一步</span>
-                </div>
-              </div>
               <h2 className="question-text">{question?.text}</h2>
-              <label className="field-label" htmlFor="answer">
-                {isDemonstration ? '示范候选人的回答' : '你的回答'}
-              </label>
+              <div className="answer-label">
+                <label className="field-label" htmlFor="answer">
+                  {isDemonstration ? '示范候选人的回答' : '你的回答'}
+                </label>
+                {!isDemonstration && (
+                  <button
+                    className="text-button"
+                    disabled={!!busy || !selection || selection.length > 320}
+                    title="压缩本主题的历史回答时保留这段原话"
+                    onClick={() => {
+                      setMarked(selection)
+                      setSelection('')
+                    }}
+                  >
+                    <Bookmark aria-hidden="true" size={15} />
+                    {selection.length > 320
+                      ? '请选择 320 字以内'
+                      : !selection
+                        ? '选中文字可保留原话'
+                        : marked
+                          ? '替换保留的原话'
+                          : '保留选中原话'}
+                  </button>
+                )}
+              </div>
               <textarea
                 id="answer"
                 ref={editor}
@@ -350,7 +373,14 @@ export function AgentInterview() {
                 maxLength={6000}
                 value={answer}
                 readOnly={isDemonstration}
-                onChange={(e) => setAnswer(e.target.value)}
+                onSelect={({ currentTarget: field }) =>
+                  setSelection(field.value.slice(field.selectionStart, field.selectionEnd).trim())
+                }
+                onChange={({ target }) => {
+                  setAnswer(target.value)
+                  setSelection('')
+                  if (marked && !target.value.includes(marked)) setMarked('')
+                }}
                 disabled={!!busy}
                 placeholder={
                   isDemonstration
@@ -358,6 +388,21 @@ export function AgentInterview() {
                     : '请基于真实经历作答。不清楚的部分可以直接说明。'
                 }
               />
+              {marked && (
+                <div className="answer-mark" role="status">
+                  <p>
+                    <b>本主题保留原话</b> {marked}
+                  </p>
+                  <button
+                    className="text-button"
+                    disabled={!!busy}
+                    aria-label="取消保留原话"
+                    onClick={() => setMarked('')}
+                  >
+                    <X aria-hidden="true" size={16} />
+                  </button>
+                </div>
+              )}
               {generationError && (
                 <div role="alert">
                   <Notice>{generationError}</Notice>
@@ -365,6 +410,7 @@ export function AgentInterview() {
               )}
               <div className="answer-toolbar">
                 <span className="muted small">{answer.length} / 6,000 字符</span>
+                {generating && <StopJob workspace={w.id} stream />}
                 {generating && (
                   <span role="status">
                     <LoaderCircle className="spin" size={16} />
@@ -409,7 +455,7 @@ export function AgentInterview() {
                   }, '正在保存面试并启动独立评审…')
                 }}
               >
-                提前结束，评审已答部分
+                提前结束并复盘
               </button>
             </Panel>
             <Panel title="本场主题" description="达到证据目标、能力边界或轮次上限后切换。">

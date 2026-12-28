@@ -1,4 +1,4 @@
-import { ArrowRight, Sparkles, Plus, FileText, MessageSquareText, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Plus, FileText, MessageSquareText, ShieldCheck } from 'lucide-react'
 import { Button } from './components'
 
 export function Onboarding({
@@ -12,19 +12,8 @@ export function Onboarding({
 }) {
   return (
     <div className="onboarding">
-      <div className="onboarding-label">
-        <Sparkles size={14} />A LITTLE PREPARATION. A BIG NEXT STEP.
-      </div>
-      <h1>
-        把经历讲清楚，
-        <br />
-        <span>向下一次机会出发。</span>
-      </h1>
-      <p>
-        整理简历与岗位，核对真实证据。
-        <br />
-        从一次有针对性的追问开始，练好属于你的表达。
-      </p>
+      <h1>新建准备目标</h1>
+      <p>从一份简历和目标岗位开始，也可以先用虚构材料练习。</p>
       <div className="onboarding-actions">
         <Button disabled={!!busy} onClick={onCreate}>
           <Plus size={17} />

@@ -74,7 +74,6 @@ export function Transcripts() {
   return (
     <section className="studio">
       <PageHeading
-        eyebrow="INTERVIEW NOTES"
         title="实战复盘"
         description="从面试逐字稿中梳理已答和漏答的问题，按原回答匹配下一道练习。"
       >

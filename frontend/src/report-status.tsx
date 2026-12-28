@@ -1,3 +1,4 @@
+import { StopJob } from './stop-job'
 import { useEffect, useState } from 'react'
 import { FileText, LoaderCircle, RefreshCw } from 'lucide-react'
 import { api } from './api'
@@ -70,6 +71,7 @@ export function ReportPending({
           {message ||
             '完成后会自动显示评分、优缺点、改进计划和逐题参考答案。按批生成参考答案可能需要几分钟，你可以离开页面，稍后回来查看。'}
         </p>
+        {!message && w && <StopJob workspace={w.id} report={session.id} />}
         <Button
           variant="secondary"
           disabled={!!busy}

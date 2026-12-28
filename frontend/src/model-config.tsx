@@ -96,7 +96,7 @@ export function ModelConfigPanel() {
   return (
     <Panel
       title="模型连接配置"
-      description="Codex 使用 Responses API，其他模型使用兼容 Chat Completions 的接口。模型需支持原生工具调用。"
+      description="默认使用 GPT-6 Luna。Luna 和 Codex 通过 Responses API 调用，其他模型需支持 Chat Completions 和原生工具调用。"
     >
       <div className="model-config-form">
         <label>
@@ -123,7 +123,7 @@ export function ModelConfigPanel() {
               setModel(e.target.value)
               setResult(null)
             }}
-            placeholder="服务商提供的模型名称"
+            placeholder="gpt-6-luna"
           />
         </label>
         <label>

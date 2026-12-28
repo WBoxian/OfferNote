@@ -1,24 +1,3 @@
-.sidebar {
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-@media (min-width: 681px) and (max-height: 900px) {
-  .sidebar-note {
-    display: none;
-  }
-  .sidebar {
-    padding-top: 22px;
-  }
-  .brand {
-    margin-bottom: 22px;
-  }
-  .nav-item {
-    height: 39px;
-  }
-  .sidebar nav {
-    gap: 4px;
-  }
-}
 .practice-actions,
 .studio-between,
 .segments,
@@ -39,8 +18,8 @@
   justify-content: space-between;
 }
 .studio {
-  font-size: 14px;
-  color: #4e556c;
+  font-size: 15px;
+  color: var(--body);
 }
 .studio :is(h2, h3) {
   color: var(--ink);
@@ -73,13 +52,13 @@
   min-width: 0;
 }
 .studio :is(input:not([type='checkbox']), select, textarea) {
-  border: 1px solid #dfe2ec;
+  border: 1px solid var(--line);
   border-radius: 9px;
   max-width: 100%;
   line-height: 1.55;
   padding: 9px 13px;
   color: var(--ink);
-  background: #fff;
+  background: var(--sheet);
 }
 .studio select {
   cursor: pointer;
@@ -95,15 +74,16 @@
   gap: 8px;
   border-radius: 11px;
   padding: 7px 8px 7px 16px;
-  background: #f7f8fb;
-  border: 1px solid #e3e5f0;
-  color: #787896;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  color: var(--muted);
 }
-.finder:focus-within {
+.finder:has(input:focus) {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px #eeedff;
+  box-shadow: 0 0 0 3px var(--rose);
 }
 .studio .finder input {
+  outline: 0;
   flex: 1;
   min-width: 0;
   border: 0;
@@ -119,23 +99,23 @@
 .topic-pills button,
 .studio .topic-pills select {
   font-size: 13px;
-  color: #666d83;
+  color: var(--muted);
   padding: 6px 10px;
-  border: 1px solid #e5e7f0;
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: var(--sheet);
 }
 .topic-pills button:hover,
 .topic-pills button[aria-pressed='true'] {
-  background: #f3f2ff;
-  border-color: #dbdafa;
-  color: #504db3;
+  background: var(--rose);
+  border-color: var(--line);
+  color: var(--accent);
 }
 .segments {
   gap: 3px;
   padding: 4px;
   border-radius: 9px;
-  background: #f3f4f9;
+  background: var(--wash);
   flex-wrap: wrap;
 }
 .segments button {
@@ -144,12 +124,12 @@
   border-radius: 6px;
   padding: 7px 12px;
   font-size: 13px;
-  color: #656b80;
+  color: var(--muted);
 }
 .segments button[aria-pressed='true'] {
-  color: #5753c9;
-  background: #fff;
-  box-shadow: 0 1px 5px #37356515;
+  color: var(--accent);
+  background: var(--sheet);
+  box-shadow: 0 1px 5px #211d1912;
   font-weight: 600;
 }
 .question-list {
@@ -163,7 +143,7 @@
   gap: 14px;
   line-height: 1.75;
   font-size: 15px;
-  color: #30364e;
+  color: var(--body);
   border-radius: 10px;
   border: 1px solid transparent;
   background: white;
@@ -173,16 +153,16 @@
 }
 .question-list button:hover,
 .problem-card button:hover {
-  background: #f8f8fc;
+  background: var(--wash);
 }
 .question-list button[aria-pressed='true'],
 .problem-card button[aria-pressed='true'] {
-  border-color: #d7d6fb;
-  background: #f6f6ff;
+  border-color: var(--line);
+  background: var(--rose);
 }
 .question-meta {
   display: block;
-  color: #70748b;
+  color: var(--muted);
   font-size: 13px;
   margin-bottom: 4px;
 }
@@ -194,13 +174,13 @@
   border-radius: 9px;
   width: 34px;
   height: 34px;
-  background: #efefff;
-  color: #5d59c5;
+  background: var(--rose);
+  color: var(--accent);
   font-weight: 600;
   font-size: 13px;
 }
 [aria-pressed='true'] > .result-num {
-  background: #6261dc;
+  background: var(--accent);
   color: white;
 }
 .selected-card h3 {
@@ -221,7 +201,7 @@
 }
 .rank-grid > div,
 .io-grid > div {
-  background: #f7f8fc;
+  background: var(--wash);
   padding: 12px;
   border-radius: 10px;
 }
@@ -234,18 +214,16 @@
 }
 .studio-foot {
   font-size: 12px;
-  color: #73798c;
+  color: var(--muted);
   margin-top: 17px;
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
 .studio-tip,
-.suggestion,
-.turn-evidence,
 .judge-note,
 .transcript-pair blockquote {
-  background: #f0f0ff;
-  color: #57548e;
+  background: var(--rose);
+  color: var(--accent);
   line-height: 1.8;
   border-radius: 11px;
   padding: 15px;
@@ -279,7 +257,7 @@
 }
 .problem-card button span {
   font-size: 13px;
-  color: #72768b;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .studio pre {
@@ -288,7 +266,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 6px 0 0;
-  color: #40435f;
+  color: var(--body);
 }
 .io-grid {
   grid-template-columns: 2fr 1fr;
@@ -309,15 +287,15 @@
   font:
     14px/1.8 Consolas,
     monospace;
-  color: #e4e7ff;
-  background: #22263c;
+  color: #f7f3ec;
+  background: #2a2521;
   tab-size: 4;
   min-height: 345px;
 }
 .studio-between > span,
 .check-line {
   font-size: 13px;
-  color: #70758a;
+  color: var(--muted);
 }
 .judge-note {
   background: #fbf4e9;
@@ -325,13 +303,26 @@
   margin-top: 21px;
 }
 .judge-note:not([class*='_']):not(.accepted) {
-  background: #f5f6fb;
-  color: #5b607e;
+  background: var(--wash);
+  color: var(--muted);
 }
-.judge-note.accepted,
+.judge-note.accepted {
+  color: var(--green);
+  background: var(--rail);
+}
 .suggestion {
-  color: #266c61;
-  background: #eef9f6;
+  padding: 4px 0 4px 16px;
+  margin-top: 14px;
+  border-left: 2px solid var(--accent);
+  color: var(--body);
+  font-size: 15px;
+  line-height: 1.8;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.suggestion svg,
+.suggestion strong {
+  color: var(--accent);
 }
 .judge-note > div {
   min-width: 0;
@@ -351,7 +342,7 @@
   margin: 19px 0;
   line-height: 1.8;
   padding: 13px;
-  background: #f8f8fb;
+  background: var(--wash);
   border-radius: 8px;
 }
 .check-line input {
@@ -390,20 +381,6 @@
   }
   .panel > .practice-actions:not(.topic-pills):last-child {
     padding: 0 20px 20px;
-  }
-  .sidebar nav:nth-of-type(2) {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 3px;
-  }
-  .sidebar nav:nth-of-type(2) .nav-item {
-    padding: 0;
-    justify-content: center;
-    font-size: 13px;
-  }
-  .sidebar nav:nth-of-type(2) .nav-item svg,
-  .sidebar nav:nth-of-type(2) .active-nav-dot {
-    display: none;
   }
   .studio-rail {
     grid-template-columns: 1fr;
