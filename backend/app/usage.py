@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from .pricing import standard_estimate
+from .operations import attach, check
 
 CURRENT_CALL = ContextVar("offernote_model_call", default=None)
 
@@ -15,17 +16,26 @@ def reported_usage(usage):
     cached = getattr(details, "cached_tokens", None)
     if type(cached) is not int or not 0 <= cached <= values[0]:
         cached = None
-    return (*values, cached)
+    written = getattr(details, "cache_write_tokens", 0)
+    if type(written) is not int or not 0 <= written <= values[0] - (cached or 0):
+        written = None
+    return (*values, cached, written)
 
 
 def replace_usage(state, sample, previous=None):
     if previous is None:
         state["reported"] += 1
-    names = ("input_tokens", "output_tokens", "tokens", "cached_input_tokens")
-    for name, value, old in zip(names, sample, previous or (0, 0, 0, 0)):
+    names = (
+        "input_tokens",
+        "output_tokens",
+        "tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+    )
+    for name, value, old in zip(names, sample, previous or (0,) * len(names)):
         state[name] += (value or 0) - (old or 0)
-    state["cache_reports"] += int(sample[3] is not None) - int(
-        previous is not None and previous[3] is not None
+    state["cache_reports"] += int(None not in sample[3:]) - int(
+        previous is not None and None not in previous[3:]
     )
 
 
@@ -34,11 +44,17 @@ def instrument(llm):
     state = CURRENT_CALL.get()
     if state is not None:
         state["clients"].append(llm._client)
+    attach(llm._client)
 
     def tracked(**kwargs):
+        check()
         if state is not None:
             state["requests"] += 1
-        response = create(**kwargs)
+        try:
+            response = create(**kwargs)
+        except Exception:
+            check()
+            raise
         if kwargs.get("stream"):
             return tracked_stream(response, state)
         if state is not None:
@@ -48,6 +64,7 @@ def instrument(llm):
                 replace_usage(state, sample)
             state["finish_reason"] = response.choices[0].finish_reason
         choice = response.choices[0]
+        check()
         if choice.finish_reason == "length":
             from .engine import ModelError
 
@@ -69,6 +86,7 @@ def begin_call(config):
         "reported": 0,
         "input_tokens": 0,
         "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
         "cache_reports": 0,
         "output_tokens": 0,
         "tokens": 0,
@@ -96,8 +114,15 @@ def public_usage(state):
         "output_tokens": state["output_tokens"] if state["reported"] else None,
         "usage_complete": complete,
         "cached_input_tokens": cached,
+        "cache_write_tokens": state["cache_write_tokens"]
+        if cached is not None
+        else None,
         "estimated_usd": standard_estimate(
-            state["config"], state["input_tokens"], cached, state["output_tokens"]
+            state["config"],
+            state["input_tokens"],
+            cached,
+            state["output_tokens"],
+            state["cache_write_tokens"],
         ),
         "model_requests": state["requests"],
         "finish_reason": state["finish_reason"],
@@ -123,6 +148,7 @@ def tracked_stream(response, state):
         state["stream_incomplete"] = True
     try:
         for chunk in response:
+            check()
             usage = getattr(chunk, "usage", None)
             if state is not None and usage is not None:
                 values = reported_usage(usage)
@@ -147,5 +173,8 @@ def tracked_stream(response, state):
             raise ModelError(
                 "模型输出达到 Token 上限，流式回答未保存；请提高输出预算后重试。"
             )
+    except Exception:
+        check()
+        raise
     finally:
         response.close()

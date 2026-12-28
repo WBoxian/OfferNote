@@ -102,7 +102,9 @@ def review(engine, workspace_id, body):
     used = set()
     for turn in turns:
         query = turn["question"] + " " + turn["answer"][:240]
-        match = practice_question(query, bank().rank(query, limit=12), used)
+        match = practice_question(
+            query, bank().search(query, limit=12)["results"], used
+        )
         if match:
             used.add(match["id"])
         turn.update(tip=tips.get(turn["number"]), practice=match)

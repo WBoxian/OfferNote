@@ -6,6 +6,26 @@ from app.demo import PROFILES
 from app.main import create_app
 
 
+def test_saving_materials_as_a_personal_copy_is_atomic(tmp_path):
+    with TestClient(create_app(str(tmp_path / "copy.sqlite3"))) as client:
+        url = "/api/workspaces"
+        fixture = client.get(url + "/demo-development").json()
+        data = {
+            "name": "个人材料",
+            "materials": {"resume": "编辑后的简历", "job": fixture["job"]},
+        }
+        result = client.post(url, json=data)
+        assert result.status_code == 201
+        copy = result.json()
+        assert not copy["demo_role"] and copy["id"] != fixture["id"]
+        assert copy["resume"] == "编辑后的简历" and copy["job"] == fixture["job"]
+        assert not copy["analysis"] and not copy["sessions"]
+        assert client.get(url + "/demo-development").json() == fixture
+        data["materials"]["job"] = "a" * 16001
+        assert client.post(url, json=data).status_code == 422
+        assert len(client.get(url).json()) == 2
+
+
 def test_catalog_contains_one_role_and_reopening_keeps_live_progress(tmp_path):
     app = create_app(str(tmp_path / "catalog.sqlite3"))
     app.state.engine.live = lambda stage, context, schema: __import__(

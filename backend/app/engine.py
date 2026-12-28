@@ -6,8 +6,9 @@ import time
 from pydantic import BaseModel, ValidationError
 
 from . import demo
+from .operations import Stopped, check
 from .schemas import AnalysisOutput
-from .config import config_values, public_settings
+from .config import config_values, public_settings, uses_responses
 from .usage import CURRENT_CALL, begin_call, end_call, instrument, public_usage
 from .store import now, uid
 
@@ -59,7 +60,7 @@ class Engine:
         )
         # 长推理的读超时不应被 SDK 隐式重发，避免重复生成与未知计费。
         llm._client.max_retries = 0
-        if "codex" in config["MODEL"].lower():
+        if uses_responses(config["MODEL"]):
             from .responses import adapt
 
             adapt(llm._client)
@@ -116,6 +117,7 @@ class Engine:
             from hello_agents import SimpleAgent
             from .turns import TURN_PROMPT
             from .transcripts import PROMPT as TRANSCRIPT_PROMPT
+            from .knowledge_routes import PROMPT as KNOWLEDGE_PROMPT
             from .prompts import (
                 ANALYSIS_PROMPT,
                 DATA_RULES,
@@ -131,6 +133,7 @@ class Engine:
                 "demonstration_answer": DEMONSTRATION_PROMPT,
                 "turn_review": TURN_PROMPT,
                 "transcript": TRANSCRIPT_PROMPT,
+                "grounded": KNOWLEDGE_PROMPT,
             }
             system = (
                 DATA_RULES
@@ -146,13 +149,14 @@ class Engine:
                 enable_tool_calling=False,
             )
             return self.structured_run(agent, context, schema)
-        except ModelError:
+        except (ModelError, Stopped):
             raise
         except (ValidationError, ValueError, TypeError):
             raise ModelError(
                 "模型输出不符合结构契约，本次结果未保存。请重试或检查 JSON 输出与原生工具调用能力。"
             ) from None
         except Exception as exc:
+            check()
             state = CURRENT_CALL.get()
             if state and state["finish_reason"] == "length":
                 raise ModelError(
@@ -195,8 +199,13 @@ class Engine:
         status = "success"
         state, token = begin_call(config_values())
         try:
+            check()
             result = demo_fn() if mode == "demo" else self.live(stage, context, schema)
+            check()
             return schema.model_validate(result).model_dump()
+        except Stopped:
+            status = "cancelled"
+            raise
         except ValidationError:
             status = "error"
             raise ModelError("模型结果未通过结构校验，请重试对应生成步骤。") from None

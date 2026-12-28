@@ -10,6 +10,7 @@ import random
 from statistics import mean
 
 from meter import BILLION, MODEL, charge
+from app.pricing import LEGACY_MODEL
 
 HERE = Path(__file__).resolve().parent
 STEPS = ("open", "follow", "stop", "more")
@@ -22,8 +23,9 @@ def read(path):
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     if [r["case"] for r in rows] != list(range(1, len(rows) + 1)):
         raise ValueError("Cases must have consecutive unique IDs")
-    if not all(
-        r["model"] == MODEL and r["encoder"] == "bge-small-zh-v1.5-int8" for r in rows
+    if len({r["model"] for r in rows}) > 1 or not all(
+        r["model"] in (MODEL, LEGACY_MODEL) and r["encoder"] == "bge-small-zh-v1.5-int8"
+        for r in rows
     ):
         raise ValueError("Mixed models")
     return rows
@@ -33,13 +35,15 @@ def pct(n, d):
     return round(n * 100 / d, 3) if d else None
 
 
-def summary(stages):
+def summary(stages, model):
     if not stages:
         return {"count": 0}
     times = sorted(s["ms"] for s in stages)
     usages = [v for s in stages for v in s["usage"]]
     n = len(times)
-    cost = sum(charge(*v) for v in usages) / BILLION
+    if any(len(v) != (4 if model == MODEL else 3) for v in usages):
+        raise ValueError("Token counters do not match model")
+    cost = sum(charge(*v, model=model) for v in usages) / BILLION
     inputs = sum(t[0] for t in usages)
     cached = sum(t[1] for t in usages)
     outputs = sum(t[2] for t in usages)
@@ -51,6 +55,7 @@ def summary(stages):
         requests=len(usages),
         input=inputs,
         cached=cached,
+        **({"written": sum(t[3] for t in usages)} if model == MODEL else {}),
         output=outputs,
         mean_tokens=round((inputs + outputs) / n, 2),
         usd=round(cost, 9),
@@ -114,7 +119,7 @@ def check_tools(step, kind):
     return counts
 
 
-def comparison(rows):
+def comparison(rows, model):
     pairs = [
         (r["steps"]["serial"], r["steps"]["follow"])
         for r in rows
@@ -142,8 +147,8 @@ def comparison(rows):
     return dict(
         attempts=len(pairs),
         paired=len(eligible),
-        serial=summary([a for a, _ in eligible]),
-        parallel=summary([b for _, b in eligible]),
+        serial=summary([a for a, _ in eligible], model),
+        parallel=summary([b for _, b in eligible], model),
         faster=sum(b["ms"] < a["ms"] for a, b in eligible),
         mean_reduction_pct=round(reduction(eligible), 3),
         paired_bootstrap_95pct=[round(boot[i], 2) for i in (124, 4874)],
@@ -151,6 +156,7 @@ def comparison(rows):
 
 
 def branch(rows):
+    model = rows[0].get("model", LEGACY_MODEL)
     counts = Counter()
     tools = Counter()
     stages, turns = [], []
@@ -195,13 +201,14 @@ def branch(rows):
         baseline_pct=pct(counts["baseline_hits"], counts["baseline_cases"]),
         counts=dict(counts),
         tool_checks=dict(tools),
-        all_stages=summary(stages),
-        answer_turns=summary(turns),
-        comparison=comparison(rows),
+        all_stages=summary(stages, model),
+        answer_turns=summary(turns, model),
+        comparison=comparison(rows, model),
     )
 
 
 def end_to_end(rows):
+    model = rows[0].get("model", LEGACY_MODEL) if rows else MODEL
     ok = [r for r in rows if r["complete"]]
     answered = sum(r["answered"] for r in rows)
     references = sum(r.get("references", 0) for r in rows)
@@ -248,8 +255,8 @@ def end_to_end(rows):
         ),
         reports_with_warnings=sum(bool(r.get("warnings")) for r in rows),
         model_requests=sum(s["model_requests"] or 0 for s in stages),
-        all_sessions=summary(rows),
-        completed_sessions=summary(ok),
+        all_sessions=summary(rows, model),
+        completed_sessions=summary(ok, model),
     )
 
 
@@ -438,9 +445,12 @@ def score(folder):
     runs = read(folder / "branch.jsonl")
     e2e = read(folder / "e2e.jsonl") if (folder / "e2e.jsonl").exists() else []
     all_stages = [stage for r in runs for stage in r["steps"].values()] + e2e
-    total = summary(all_stages)
+    if not runs or (e2e and e2e[0]["model"] != runs[0]["model"]):
+        raise ValueError("Expected branches and interviews for the same model")
+    model = runs[0]["model"]
+    total = summary(all_stages, model)
     result = {
-        "model": MODEL,
+        "model": model,
         "branch": branch(runs),
         "end_to_end": end_to_end(e2e),
         "three_turn_budget": end_to_end([r for r in e2e if r["case"] <= 20]),
@@ -449,8 +459,11 @@ def score(folder):
             key: total[key] for key in ("requests", "input", "cached", "output", "usd")
         },
     }
-    if (folder / "retrieval-results.json").is_file():
-        result["retrieval"] = pooled_retrieval(folder)
+    if model == MODEL:
+        result["total"]["written"] = total["written"]
+    # The retrieval corpus, rankings and labels are independent of the chat model.
+    rankings = folder if (folder / "retrieval-results.json").is_file() else HERE
+    result["retrieval"] = pooled_retrieval(rankings)
     baseline = HERE / "baseline.jsonl"
     if baseline.is_file() and len(runs) >= 20:
         old = [
@@ -470,7 +483,7 @@ def score(folder):
 
 if __name__ == "__main__":
     arg = argparse.ArgumentParser()
-    arg.add_argument("--folder", type=Path, default=HERE)
+    arg.add_argument("--folder", type=Path, default=HERE / MODEL)
     arg.add_argument("--output", type=Path)
     args = arg.parse_args()
     report = json.dumps(score(args.folder), indent=2, ensure_ascii=False)

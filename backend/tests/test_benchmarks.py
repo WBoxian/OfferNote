@@ -19,8 +19,11 @@ def test_all_pairs_are_accepted_as_input_by_the_api(tmp_path):
     from fastapi.testclient import TestClient
     from app.main import create_app
 
+    cases = profiles() + workflows()
+    for field in ("job", "resume"):
+        assert len({materials(rows)[field] for rows in cases}) == len(cases) == 100
     with TestClient(create_app(str(tmp_path / "examples.sqlite3"))) as client:
-        for pair in profiles() + workflows():
+        for pair in cases:
             source = client.post(
                 "/api/workspaces", json={"name": "模拟面试", "role": pair[0]["role"]}
             ).json()
@@ -124,7 +127,7 @@ def test_meter_preserves_unknown_spend_before_restart(tmp_path):
         calls.append(kw)
         raise TimeoutError()
 
-    exhausted = Meter(path, 0.001)
+    exhausted = Meter(path, 0.0001)
     with pytest.raises(RuntimeError, match="Budget"):
         exhausted.request(create, client, params)
     assert not calls and exhausted.stop
@@ -133,7 +136,11 @@ def test_meter_preserves_unknown_spend_before_restart(tmp_path):
         meter.request(create, client, params)
     assert len(calls) == 1 and meter.stop
     assert Meter(path, 0.8).spent == meter.spent > 0
-    assert charge(1_000_000, 200_000, 50_000) == 2135 * BILLION // 1000
+    assert charge(1_000_000, 200_000, 50_000, 400_000) == 117 * BILLION // 1000
+    assert (
+        charge(1_000_000, 200_000, 50_000, model="gpt-5.3-codex")
+        == 2135 * BILLION // 1000
+    )
     with pytest.raises(ValueError):
         charge(2, 3, 1)
 

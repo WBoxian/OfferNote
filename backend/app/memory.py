@@ -116,7 +116,12 @@ def candidate(session, *, semantic=True):
         texts = [q["text"], turn["answer"][:600]]
         for _, card in pairs:
             texts.extend([card["prompt"], card["trigger_text"]])
-        vectors = bank().encoder.encode(texts)
+        from .retrieval import encode_local, EncodingError
+
+        try:
+            vectors = encode_local(bank().encoder.encode, texts)
+        except EncodingError:
+            return None, None
         matches = []
         for i, (score, c) in enumerate(pairs, 1):
             prompt = vectors[0] @ vectors[2 * i]

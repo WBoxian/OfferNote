@@ -16,7 +16,12 @@ def decision_trace(session):
         return {
             "name": enum(
                 event.get("name"),
-                ("read_material_evidence", "read_topic_history", "read_scoring_rubric"),
+                (
+                    "read_material_evidence",
+                    "read_topic_history",
+                    "read_scoring_rubric",
+                    "read_turn",
+                ),
             ),
             "origin": enum(event.get("origin"), ("agent", "runtime")),
             "topic": topics.get(topic) if isinstance(topic, str) else None,
@@ -55,6 +60,19 @@ def decision_trace(session):
         for field in ("duration_ms", "decision_ms", "review_ms"):
             if type(event.get(field)) is int:
                 step[field] = event[field]
+        if loop := event.get("loop"):
+            fields = (
+                "prior_chars",
+                "sent_chars",
+                "pinned",
+                "compressed",
+                "restored",
+                "tool_rounds",
+            )
+            step["loop"] = {k: loop[k] for k in fields if type(loop.get(k)) is int}
+            step["loop"]["model_ms"] = [
+                ms for ms in loop.get("model_ms", []) if type(ms) is int
+            ][:4]
         steps.append(step)
     return {
         "version": 1,

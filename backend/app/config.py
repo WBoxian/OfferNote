@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 from pydantic import BaseModel, Field, SecretStr, field_validator
+from .pricing import BASE_URL, MODEL
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_LOCK = threading.RLock()
@@ -51,10 +52,22 @@ class ModelConfigInput(BaseModel):
 
 def config_values():
     with CONFIG_LOCK:
-        return {
+        values = {
             name: os.getenv("OFFERNOTE_" + name, "")
             for name in ("API_KEY", "BASE_URL", "MODEL", "MAX_TOKENS")
         }
+        # Never route a third-party key to the default endpoint or override a custom model.
+        if values["BASE_URL"].rstrip("/") in ("", BASE_URL) and values["MODEL"] in (
+            "",
+            MODEL,
+        ):
+            values["BASE_URL"] = BASE_URL
+            values["MODEL"] = MODEL
+        return values
+
+
+def uses_responses(model):
+    return model.lower() == MODEL or "codex" in model.lower()
 
 
 def public_settings():
@@ -66,7 +79,7 @@ def public_settings():
         "model": values["MODEL"],
         "max_tokens": int(values["MAX_TOKENS"] or 12000),
         "protocol": "OpenAI Responses"
-        if "codex" in values["MODEL"].lower()
+        if uses_responses(values["MODEL"])
         else "OpenAI-compatible Chat Completions",
         "adapter": "HelloAgents 0.2.9 / FunctionCallAgent",
         "default_mode": "live",
@@ -89,7 +102,7 @@ def save_config(body: ModelConfigInput, env_path: Path):
         original = (
             env_path.read_text(encoding="utf-8-sig")
             if env_path.exists()
-            else "# OpenAI 兼容 Chat Completions，模型需支持 tools / tool_calls。\n"
+            else "# GPT-6 Luna 和 Codex 使用 Responses API，其他模型需支持工具调用。\n"
         )
         # 保留其他配置与注释；只替换指定模型字段。
         lines = []

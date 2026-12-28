@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from .operations import Stopped
 from .engine import ModelError
 from .schemas import DemonstrationAnswer, DemonstrationInput
 from .demonstration import prepare as prepare_demonstration, save as save_demonstration
@@ -81,7 +82,7 @@ def register_demonstrations(app, store, engine):
                     text,
                 )
                 yield sse("done", **saved)
-            except (ModelError, HTTPException) as exc:
+            except (Stopped, ModelError, HTTPException) as exc:
                 yield sse(
                     "error",
                     message=exc.detail if isinstance(exc, HTTPException) else str(exc),

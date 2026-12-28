@@ -1,6 +1,8 @@
 """Concurrent, independent per-turn assessment. No scores reach the interviewing agent."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from .operations import Stopped
 from time import perf_counter
 from pydantic import BaseModel, Field
 
@@ -29,6 +31,8 @@ def assess(engine, workspace_id, turn):
             result = {"status": "unverified", "score": None}
         else:
             result["status"] = "verified"
+    except Stopped:
+        raise
     except Exception:
         # The end-of-interview judge independently reads the original transcript.
         result = {"status": "unavailable", "score": None}
@@ -52,7 +56,9 @@ def advance(engine, session, decide):
         with ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="turn-review"
         ) as worker:
-            task = worker.submit(assess, engine, session["workspace_id"], turn)
+            task = worker.submit(
+                copy_context().run, assess, engine, session["workspace_id"], turn
+            )
             decision_ms = route()
             result = task.result()
     else:

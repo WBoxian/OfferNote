@@ -42,7 +42,7 @@ def response_for(body):
         count = context["current_topic_turns"]
         action = (
             "ask_followup"
-            if current and count < 3 and "ask_followup" in context["allowed_actions"]
+            if current and count < 3 and "ask_followup" in context["allowed_targets"]
             else "switch_topic"
             if available
             else "finish"
@@ -64,7 +64,7 @@ def response_for(body):
         material = next(
             json.loads(m["content"])
             for m in messages
-            if m["role"] == "tool" and m.get("name") == "read_material_evidence"
+            if m["role"] == "tool" and m.get("tool_call_id") == "material-call"
         )
         progress = {"covered": [], "gaps": [], "contradictions": [], "evidence": []}
         if context["latest_turn"]:
@@ -283,5 +283,5 @@ def verify():
             finally:
                 Handler.suppress_tools = False
             print(
-                "PASS: actual HelloAgents native tool loop, three rounds in one topic, topic switch, independent judge and weighted score."
+                "PASS: HelloAgents client and bounded native tool loop, three rounds in one topic, topic switch, independent judge and weighted score."
             )

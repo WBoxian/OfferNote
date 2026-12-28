@@ -1,5 +1,4 @@
 import os
-import threading
 from pathlib import Path
 from typing import Literal
 
@@ -12,6 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import demo
+from .retrieval import EncodingError
+from .operations import Jobs, DuplicateJob, Stopped, TrackRequests
 from .demonstration_routes import register_demonstrations
 from .export import decision_trace, markdown_report
 from .config import ModelConfigInput, save_config
@@ -29,6 +30,7 @@ from .schemas import (
 from .store import Conflict, Store, now
 from .runtime import DEV_ORIGINS, LocalBrowser, register_runtime
 from .training import register_training
+from .knowledge_routes import register_knowledge
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env", interpolate=False)
@@ -51,38 +53,25 @@ def current_analysis(workspace: dict) -> dict:
 
 
 def create_app(database: str | None = None, env_path: Path | None = None) -> FastAPI:
-    app = FastAPI(title="OfferNote 求职面试工作台", version="0.3.0")
+    app = FastAPI(title="OfferNote 求职面试工作台", version="0.4.0")
     store = Store(
         database or os.getenv("OFFERNOTE_DB", str(ROOT / "data" / "offer-note.sqlite3"))
     )
     store.ensure_demos()
     engine = Engine(store)
     app.state.store, app.state.engine = store, engine
-    grading = set()
-    grading_lock = threading.Lock()
+    app.state.jobs = Jobs()
+    app.add_middleware(TrackRequests, jobs=app.state.jobs)
     register_demonstrations(app, store, engine)
     register_runtime(app, store)
     register_training(app, store, engine, get_session)
+    register_knowledge(app, store, engine)
 
     def generate_report(workspace_id, session_id):
-        # Background jobs are recoverable via /finish. A running session is graded once per process.
-        with grading_lock:
-            if session_id in grading:
-                return
-            grading.add(session_id)
-        try:
-            item = store.get(workspace_id)
-            session = get_session(item, session_id)
-            if session["status"] != "awaiting_report":
-                return
-            result, error = None, None
-            try:
-                result = judge(engine, session)
-            except ModelError as exc:
-                error = str(exc)
-            except Exception:
-                error = "评审生成异常，回答已保存，请重试评审。"
-            for _attempt in range(3):
+        job_id = "report-" + session_id
+
+        def persist(result, error):
+            for _ in range(3):
                 current = store.get(workspace_id)
                 stored = get_session(current, session_id)
                 if stored["status"] != "awaiting_report":
@@ -95,17 +84,36 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
                     return
                 except Conflict:
                     continue
-        except KeyError:
-            return  # The user deleted the workspace while grading.
-        finally:
-            with grading_lock:
-                grading.discard(session_id)
+
+        try:
+            item = store.get(workspace_id)
+            session = get_session(item, session_id)
+            if session["status"] != "awaiting_report":
+                return
+            with store.reserve(item, job_id):
+                try:
+                    with app.state.jobs.track(workspace_id, job_id):
+                        try:
+                            result = judge(engine, session)
+                        except (ModelError, Stopped):
+                            raise
+                        except Exception:
+                            raise ModelError(
+                                "评审生成异常，回答已保存，请重试评审。"
+                            ) from None
+                        persist(result, None)
+                except (ModelError, Stopped) as exc:
+                    # The cancelled job can never write an answer. Persist only its retry state.
+                    persist(None, str(exc))
+        except (KeyError, Conflict, DuplicateJob):
+            # Removed workspace, stale snapshot or another worker already owns this report.
+            return
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=DEV_ORIGINS,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-OfferNote-Job"],
     )
     app.add_middleware(LocalBrowser)
 
@@ -115,10 +123,12 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
             {"detail": "工作区、问题或面试记录不存在。"}, status_code=404
         )
 
+    @app.exception_handler(Stopped)
     @app.exception_handler(Conflict)
     def conflict(_request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(EncodingError)
     @app.exception_handler(ModelError)
     def model_error(_request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=502)
@@ -178,7 +188,8 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
 
     @app.post("/api/workspaces", status_code=201)
     def create_workspace(body: WorkspaceInput):
-        return store.create(body.name, body.role)
+        materials = body.materials.model_dump() if body.materials else {}
+        return store.create(body.name, body.role, **materials)
 
     @app.post("/api/workspaces/demo", status_code=201)
     def create_demo(role: str = "development"):

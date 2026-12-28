@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import time
 
-from meter import Meter, BASE_URL, BILLION, MODEL
+from meter import Meter, BASE_URL, BILLION, MODEL, FOLDER, RUN_FOLDER
 from scenarios import (
     answers,
     materials,
@@ -279,12 +279,26 @@ def main():
     arg.add_argument("--live", action="store_true", required=True)
     arg.add_argument("--limit-usd", type=float, required=True)
     arg.add_argument("--count", type=int)
+    arg.add_argument(
+        "--expected-version",
+        required=True,
+        help="Abort before billing if the interview protocol changed",
+    )
+    arg.add_argument(
+        "--next-after-timeout",
+        action="store_true",
+        help="Keep the failed case and its reservation. Stop after two consecutive network failures.",
+    )
     opt = arg.parse_args()
+    if opt.expected_version != RUN_FOLDER.name:
+        arg.error(
+            f"Expected protocol {opt.expected_version}, installed {RUN_FOLDER.name}"
+        )
     if not 0 < opt.limit_usd <= 10:
         arg.error("Expected 0 < USD <= 10")
     if not os.getenv("OPENAI_API_KEY"):
         arg.error("Set OPENAI_API_KEY")
-    folder = ROOT / "data" / "eval"
+    folder = RUN_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     os.environ.update(
         OFFERNOTE_MODEL=MODEL,
@@ -300,7 +314,7 @@ def main():
     encoder = bank().encoder.name
     if not encoder.startswith("bge"):
         arg.error("Install BGE before evaluation")
-    meter = Meter(folder / "billing.jsonl", opt.limit_usd)
+    meter = Meter(FOLDER / "billing.jsonl", opt.limit_usd)
     meter.install()
     dest = folder / (opt.suite + ".jsonl")
     seen = (
@@ -318,17 +332,20 @@ def main():
     if opt.suite == "e2e":
         for pair in pairs:
             materials(pair)
+    consecutive = 0
     for n in range(1, min(maximum, opt.count or maximum) + 1):
         if n in seen:
             continue
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        meter.scope = f"{opt.suite}-{n}"
+        meter.scope = f"{folder.name}/{opt.suite}-{n}"
         with open(os.devnull, "w") as mute, redirect_stdout(mute):
             if opt.suite == "branch":
                 data = branch(n, pairs[(n - 1) % 20], meter)
             else:
                 data = end_to_end(n, pairs[n - 1], meter, folder)
-        data.update(model=MODEL, encoder=encoder, utc=started)
+        data.update(
+            model=MODEL, prompt_version=folder.name, encoder=encoder, utc=started
+        )
         with dest.open("a", encoding="utf8", newline="\n") as f:
             f.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
         print(
@@ -345,6 +362,15 @@ def main():
             ),
             flush=True,
         )
+        consecutive = consecutive + 1 if meter.network_failure else 0
+        if (
+            meter.stop
+            and opt.next_after_timeout
+            and meter.network_failure
+            and consecutive == 1
+            and not meter.hard_stop
+        ):
+            meter.stop = meter.network_failure = False
         if meter.stop:
             raise SystemExit(
                 "Stopped on budget or transport error. Check local ledger."
@@ -354,7 +380,7 @@ def main():
 if __name__ == "__main__":
     from filelock import FileLock, Timeout
 
-    lock_path = ROOT / "data" / "eval" / "billing.lock"
+    lock_path = FOLDER / "billing.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(lock_path, timeout=0):

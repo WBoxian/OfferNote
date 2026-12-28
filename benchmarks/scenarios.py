@@ -19,12 +19,22 @@ def profiles():
 
 
 def workflows():
-    with (
-        Path(__file__).with_name("workflows.psv").open(encoding="utf8", newline="") as f
-    ):
-        rows = list(csv.DictReader(f, delimiter="|"))
+    # Keep cases 21–32 stable for the original Codex run. Each expansion adds 17
+    # hand-written, distinct workflows. New files must never reorder existing IDs.
+    root = Path(__file__).parent
+    paths = [root / "workflows.psv"] + [
+        root / "cases" / f"{part}.psv"
+        for part in ("01-assistants", "02-analytics", "03-services", "04-platform")
+    ]
+    rows = []
+    for i, path in enumerate(paths):
+        with path.open(encoding="utf8", newline="") as f:
+            batch = list(csv.DictReader(f, delimiter="|"))
+        if len(batch) != (36 if i == 0 else 51):
+            raise ValueError(f"Incomplete fixture: {path.name}")
+        rows.extend(batch)
     groups = [rows[i : i + 3] for i in range(0, len(rows), 3)]
-    assert len(groups) == 12 and all(
+    assert len(groups) == 80 and all(
         len({r["role"] for r in group}) == 1
         and len({r["topic"] for r in group}) == 3
         and all(all(r.values()) for r in group)

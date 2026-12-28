@@ -2,13 +2,11 @@
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 
 from scenarios import materials, profiles, workflows
 from score import read
-
-FOLDER = Path(__file__).resolve().parents[1] / "data" / "eval"
+from meter import RUN_FOLDER
 
 
 def evidence_counts(session):
@@ -111,4 +109,4 @@ def export(folder):
 
 
 if __name__ == "__main__":
-    export(FOLDER)
+    export(RUN_FOLDER)

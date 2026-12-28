@@ -8,6 +8,10 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app.pricing import BASE_URL, BILLION, MODEL, charge  # noqa: E402
+from app.prompts import PROMPT_VERSION  # noqa: E402
+
+FOLDER = Path(__file__).resolve().parents[1] / "data" / "eval" / MODEL
+RUN_FOLDER = FOLDER / PROMPT_VERSION
 
 
 class Meter:
@@ -17,6 +21,8 @@ class Meter:
         self.lock = Lock()
         self.spent = 0
         self.stop = False
+        self.hard_stop = False
+        self.network_failure = False
         self.samples = []
         self.raw_calls = []
         self.scope = "setup"
@@ -47,10 +53,18 @@ class Meter:
             )
             + 4096
         )
-        reserve = charge(size, 0, kwargs["max_output_tokens"])
+        if (
+            size > 272000
+            or kwargs.get("service_tier", "default") != "default"
+            or kwargs.get("prompt_cache_options")
+        ):
+            raise ValueError("Expected a short, standard request with default caching")
+        reserve = charge(size, 0, kwargs["max_output_tokens"], size)
         token = uuid4().hex
         with self.lock:
-            if self.spent + reserve > self.limit or self.stop:
+            if self.spent + reserve > self.limit:
+                self.hard_stop = True
+            if self.hard_stop or self.stop:
                 self.stop = True
                 raise RuntimeError("Budget exhausted")
             self.record(
@@ -65,6 +79,7 @@ class Meter:
                 r.usage.input_tokens,
                 r.usage.input_tokens_details.cached_tokens,
                 r.usage.output_tokens,
+                getattr(r.usage.input_tokens_details, "cache_write_tokens", 0),
             ]
             amount = charge(*usage)
             with self.lock:
@@ -88,12 +103,18 @@ class Meter:
             return r
         except Exception as exc:
             # Unknown spend remains reserved, never silently retry a billable request.
-            self.stop = True
+            with self.lock:
+                self.stop = True
+                if type(exc).__name__ in ("APIConnectionError", "APITimeoutError"):
+                    self.network_failure = True
+                else:
+                    self.hard_stop = True
             print(
                 "Stopped:",
                 type(exc).__name__,
                 getattr(exc, "status_code", None),
                 getattr(exc, "code", None),
+                file=sys.stderr,
                 flush=True,
             )
             raise

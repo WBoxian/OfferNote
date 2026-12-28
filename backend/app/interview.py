@@ -2,6 +2,7 @@
 
 import copy
 import re
+from time import perf_counter
 
 from .agent_tools import InterviewTools, allowed_actions
 from . import memory
@@ -77,7 +78,17 @@ def new_session(engine, workspace, body, weak_topics):
         "report": None,
         "report_error": None,
     }
+    t = perf_counter()
     session["plan"] = plan_topics(session, workspace)
+    if selection := getattr(body, "selected_sources", None):
+        from .knowledge import confirmed
+
+        if body.mode != "live" or body.demonstration:
+            raise ModelError("资料辅助出题仅用于个人工作区的真实面试。")
+        session["plan"]["sources"] = confirmed(
+            engine.store, workspace["id"], selection
+        )["results"]
+    session["plan"]["retrieval_ms"] = round((perf_counter() - t) * 1000)
     session["memory"] = (
         memory.collect(workspace, session) if getattr(body, "reuse", True) else []
     )
@@ -314,6 +325,7 @@ def decide(engine, session):
             "reason": raw["reason"],
             "closure": raw["closure"],
             "tools": tools,
+            "loop": session.pop("_loop", None),
             "created_at": now(),
         }
     )

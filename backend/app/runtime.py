@@ -1,12 +1,14 @@
 """Local browser boundary and revision-only notifications. No interview content on the wire."""
 
 import asyncio
+import anyio
 import json
 from urllib.parse import urlsplit
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
+from .operations import JOB_ID
 
 DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -38,6 +40,20 @@ class LocalBrowser:
 
 
 def register_runtime(app, store):
+    @app.post("/api/workspaces/{key}/jobs/{job_id}/cancel")
+    def stop(key: str, job_id: str):
+        return {
+            "stopped": bool(
+                JOB_ID.fullmatch(job_id) and app.state.jobs.cancel(key, job_id)
+            )
+        }
+
+    @app.get("/api/workspaces/{key}/revision")
+    def revision(key: str):
+        return JSONResponse(
+            {"revision": store.revision(key)}, headers={"Cache-Control": "no-store"}
+        )
+
     @app.post("/api/workspaces/{key}/resume")
     def restore(key: str):
         return store.resume(key)
@@ -83,16 +99,30 @@ def register_runtime(app, store):
 
         async def listen():
             while True:
-                await socket.receive_text()
+                raw = await socket.receive_text()
+                if len(raw) > 240:
+                    continue
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("type") == "cancel":
+                    job_id = msg.get("id")
+                    if isinstance(job_id, str) and JOB_ID.fullmatch(job_id):
+                        outcome = await run_in_threadpool(stop, key, job_id)
+                        await socket.send_json(
+                            {"type": "cancelled", "id": job_id, **outcome}
+                        )
 
-        tasks = [asyncio.create_task(f()) for f in (send_updates, listen)]
-        try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                task.result()
-        except (WebSocketDisconnect, OSError):
-            pass
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+        async with anyio.create_task_group() as group:
+
+            async def run(fn):
+                try:
+                    await fn()
+                except (WebSocketDisconnect, OSError):
+                    pass
+                finally:
+                    group.cancel_scope.cancel()
+
+            group.start_soon(run, send_updates)
+            group.start_soon(run, listen)

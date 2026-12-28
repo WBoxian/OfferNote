@@ -5,9 +5,15 @@ from pydantic import BaseModel, Field, field_validator
 Mode = Literal["demo", "live"]
 
 
+class MaterialsInput(BaseModel):
+    resume: str = Field(max_length=24000)
+    job: str = Field(max_length=16000)
+
+
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(default="Agent 应用开发工程师", max_length=120)
+    materials: MaterialsInput | None = None
 
     @field_validator("name")
     @classmethod
@@ -17,16 +23,18 @@ class WorkspaceInput(BaseModel):
         return value.strip()
 
 
-class MaterialsInput(BaseModel):
-    resume: str = Field(max_length=24000)
-    job: str = Field(max_length=16000)
-
-
 class ModeInput(BaseModel):
     mode: Mode = "demo"
 
 
+class SourceSelection(BaseModel):
+    q: str = Field(min_length=1, max_length=400)
+    mode: Literal["hybrid", "bm25", "dense"]
+    stamp: str = Field(pattern="^[a-f0-9]{64}$")
+
+
 class SessionInput(ModeInput):
+    selected_sources: SourceSelection | None = None
     reuse: bool = True
     demonstration: bool = False
     count: int = Field(default=12, ge=2, le=24)

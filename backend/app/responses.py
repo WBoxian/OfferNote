@@ -1,4 +1,4 @@
-"""Stateless Responses API transport for Codex with HelloAgents tool and usage compatibility."""
+"""Stateless Responses transport with HelloAgents tool and usage compatibility."""
 
 from types import SimpleNamespace as Obj
 
@@ -54,7 +54,11 @@ def adapt(client):
         **_,
     ):
         if messages[-1]["role"] == "user":
-            history[:] = messages
+            if history:
+                # Carry the original schema, tool responses and failed output into a single repair.
+                history.append(messages[-1])
+            else:
+                history[:] = messages
         else:
             last = max(i for i, m in enumerate(messages) if m["role"] == "assistant")
             for m in messages[last + 1 :]:

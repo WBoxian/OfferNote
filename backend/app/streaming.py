@@ -10,6 +10,7 @@ from .engine import ModelError, is_timeout, settings
 from .prompts import DEMONSTRATION_PROMPT
 from .schemas import DemonstrationAnswer
 from .usage import begin_call, end_call, public_usage
+from .operations import Stopped, check
 
 
 def sse(kind, **data):
@@ -59,7 +60,7 @@ async def stream_answer(engine, workspace_id, context):
             raise ModelError("模型流未正常结束，示范回答未保存，请重试。")
         DemonstrationAnswer(answer=text.strip())
         status = "success"
-    except (asyncio.CancelledError, GeneratorExit):
+    except (asyncio.CancelledError, GeneratorExit, Stopped):
         status = "cancelled"
         raise
     except ModelError:
@@ -67,6 +68,11 @@ async def stream_answer(engine, workspace_id, context):
     except ValidationError:
         raise ModelError("流式回答未通过完整性校验，未保存，请重试。") from None
     except Exception as exc:
+        try:
+            check()
+        except Stopped:
+            status = "cancelled"
+            raise
         message = (
             "流式生成超时，未保存，请重试。"
             if is_timeout(exc)
