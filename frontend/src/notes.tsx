@@ -1,12 +1,18 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { readLocal, saveLocal } from './browser-storage'
 import { Pencil } from 'lucide-react'
 import { useWorkbench } from './context'
 
 const prefix = (workspace: string) => 'offernote:notes:' + workspace + ':'
 
 export function clearNotes(workspace: string) {
-  for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix(workspace))) localStorage.removeItem(key)
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix(workspace))) localStorage.removeItem(key)
+    }
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -34,7 +40,8 @@ function Sheet({
 }) {
   const title = review ? '复盘笔记' : '准备笔记'
   const editor = useRef<HTMLTextAreaElement>(null)
-  const [note, setNote] = useState(() => localStorage.getItem(storageKey) || '')
+  const [initial] = useState(() => readLocal(storageKey))
+  const [note, setNote] = useState(initial || '')
   const [error, setError] = useState('')
   const { setUnsaved } = useWorkbench()
   useEffect(() => {
@@ -42,6 +49,7 @@ function Sheet({
     return () => setUnsaved(false)
   }, [error, setUnsaved])
   useEffect(() => {
+    if (initial === undefined) return
     function sync(event: StorageEvent) {
       if (event.storageArea === localStorage && (event.key === storageKey || event.key === null)) {
         if (!error) setNote(event.newValue || '')
@@ -49,16 +57,11 @@ function Sheet({
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [storageKey, error])
+  }, [storageKey, error, initial])
   function write(value: string) {
     setNote(value)
-    try {
-      if (value) localStorage.setItem(storageKey, value)
-      else localStorage.removeItem(storageKey)
-      setError('')
-    } catch {
-      setError('未能保存，请在离开前复制笔记。')
-    }
+    const saved = initial !== undefined && saveLocal(storageKey, value || null)
+    setError(saved ? '' : '未能保存，请在离开前复制笔记。')
   }
   useImperativeHandle(ref, () => ({
     append(entry) {
@@ -79,7 +82,7 @@ function Sheet({
         <h2>{title}</h2>
         <span title="仅保存在当前浏览器，不发送给模型">
           <Pencil />
-          {error ? '尚未保存' : '本地保存'}
+          {error || initial === undefined ? '仅本页暂存' : '本地保存'}
         </span>
       </div>
       <textarea

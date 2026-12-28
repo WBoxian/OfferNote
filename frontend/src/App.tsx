@@ -3,6 +3,7 @@ import { StopJob } from './stop-job'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, BriefcaseBusiness, X } from 'lucide-react'
 import { Shell } from './shell'
+import { readLocal, saveLocal } from './browser-storage'
 import { clearNotes } from './notes'
 import { api, connectionEvent } from './api'
 import { Button, Loading } from './components'
@@ -28,8 +29,9 @@ export default function App() {
   const [mode, chooseMode] = useState<Mode>('live')
   function setMode(next: Mode) {
     chooseMode(next)
-    if (next === 'demo') localStorage.setItem('offernote-offline', '1')
-    else localStorage.removeItem('offernote-offline')
+    if (!saveLocal('offernote-offline', next === 'demo' ? '1' : null)) {
+      setError('当前浏览器未能保存练习模式。下次启动请再次确认模式。')
+    }
   }
   const [page, setPage] = useState<Page>('overview')
   const [busy, setBusy] = useState('')
@@ -125,7 +127,7 @@ export default function App() {
   }
   function updateWorkspace(item: Workspace) {
     setWorkspace(item)
-    localStorage.setItem('offernote-workspace', item.id)
+    saveLocal('offernote-workspace', item.id)
     refreshList().catch(() => {
       /* The next load retries workspace discovery. */
     })
@@ -155,8 +157,8 @@ export default function App() {
         if (ignore) return
         setWorkspaces(list)
         setSettings(config)
-        if (!config.configured || localStorage.getItem('offernote-offline')) chooseMode('demo')
-        const saved = localStorage.getItem('offernote-workspace')
+        if (!config.configured || readLocal('offernote-offline') !== null) chooseMode('demo')
+        const saved = readLocal('offernote-workspace')
         if (saved && !list.some((item) => item.id === saved) && /^[a-f0-9]{32}$/.test(saved)) {
           const restored = await api<{ workspace: Workspace }>(
             `/workspaces/${saved}/resume`,
@@ -175,7 +177,7 @@ export default function App() {
           const item = await api<Workspace>(`/workspaces/${id}`, 'GET', undefined, signal)
           if (!ignore) {
             setWorkspace(item)
-            localStorage.setItem('offernote-workspace', id)
+            saveLocal('offernote-workspace', id)
           }
         }
       })
@@ -269,8 +271,9 @@ export default function App() {
       return
     run(async () => {
       await api(`/workspaces/${workspace.id}`, 'DELETE')
-      clearNotes(workspace.id)
-      localStorage.removeItem('offernote-workspace')
+      const cleared = clearNotes(workspace.id)
+      saveLocal('offernote-workspace', null)
+      if (!cleared) setError('已删除工作区，无法清除浏览器中的笔记。请检查本站存储权限。')
       setWorkspace(null)
       setSessionId('')
       setPage('overview')

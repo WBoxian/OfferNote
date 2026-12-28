@@ -296,6 +296,24 @@ def exercise(page, url):
     page.get_by_role("combobox", name="切换工作区").select_option("demo-development")
     click("编辑材料")
     expect(resume).to_have_value(original)
+    # A denied Storage API must not look like a backend outage or lose a draft silently.
+    page.add_init_script("""
+      Object.defineProperty(window, 'localStorage', { get() {
+        throw new DOMException('Blocked for this site', 'SecurityError')
+      }})
+    """)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.reload()
+    draft = page.get_by_label("准备笔记")
+    expect(page.get_by_text("仅本页暂存")).to_be_visible()
+    draft.fill("local-only-when-storage-is-blocked")
+    expect(page.get_by_role("alert")).to_contain_text("离开前复制笔记")
+    page.once("dialog", lambda dlg: dlg.dismiss())
+    click("模拟面试")
+    expect(draft).to_have_value("local-only-when-storage-is-blocked")
+    page.once("dialog", lambda dlg: dlg.accept())
+    click("模拟面试")
+    expect(draft).to_have_count(0)
     assert not any("local-only" in request for request in sent)
 
 
@@ -369,5 +387,5 @@ if __name__ == "__main__":
     print(
         "PASS: rejected answer, cross-language replay, 13 accepted cases and mobile layout."
         if judge_only
-        else "PASS: four turns, retained quotes, trace, notes, files, three search modes, 429 fallback, nine widths."
+        else "PASS: four turns, retained quotes, trace, notes, files, three search modes, 429 and storage fallbacks, nine widths."
     )
