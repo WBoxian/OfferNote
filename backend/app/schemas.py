@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 Mode = Literal["demo", "live"]
 
@@ -27,10 +27,18 @@ class ModeInput(BaseModel):
     mode: Mode = "demo"
 
 
-class SourceSelection(BaseModel):
+Digest = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+
+
+class SourceQuery(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     q: str = Field(min_length=1, max_length=400)
-    mode: Literal["hybrid", "bm25", "dense"]
-    stamp: str = Field(pattern="^[a-f0-9]{64}$")
+    mode: Literal["hybrid", "bm25", "dense"] = "hybrid"
+    source_id: Digest | None = None
+
+
+class SourceSelection(SourceQuery):
+    stamp: Digest
 
 
 class SessionInput(ModeInput):
@@ -46,6 +54,7 @@ class SessionInput(ModeInput):
 class AnswerInput(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
     answer: str = Field(min_length=1, max_length=6000)
+    retained_quote: str = Field(default="", max_length=320)
     question_id: str
     request_id: str = Field(min_length=8, max_length=100)
 
@@ -54,6 +63,15 @@ class AnswerInput(BaseModel):
     def nonblank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("请先填写回答")
+        return value.strip()
+
+    @field_validator("retained_quote")
+    @classmethod
+    def exact_excerpt(cls, value: str, info: ValidationInfo) -> str:
+        if value and (
+            not value.strip() or value.strip() not in info.data.get("answer", "")
+        ):
+            raise ValueError("保留的原话必须来自本次回答的连续片段。")
         return value.strip()
 
 

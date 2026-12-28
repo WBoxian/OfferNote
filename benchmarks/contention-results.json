@@ -1,0 +1,33 @@
+{
+  "mode": "offline-demo",
+  "asgi_apps": 2,
+  "clients_per_wave": 10,
+  "waves": 20,
+  "environment": {
+    "system": "Windows",
+    "python": "3.12.7",
+    "sqlite": "3.45.3"
+  },
+  "requests": 200,
+  "races": {
+    "same_key": {
+      "pairs": 50,
+      "conflicts": 46,
+      "replay_responses": 4,
+      "single_execution": 50,
+      "idempotent_retries": 50
+    },
+    "two_edits": {
+      "pairs": 50,
+      "conflicts": 50,
+      "replay_responses": 0,
+      "single_execution": 50,
+      "idempotent_retries": 50
+    }
+  },
+  "request_ms": {
+    "p50": 56.48,
+    "p95": 125.8,
+    "p99": 151.27
+  }
+}

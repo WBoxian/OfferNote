@@ -17,6 +17,15 @@ class ModelError(Exception):
     pass
 
 
+class RejectedOutput(ModelError):
+    """Only fixed field names and reason codes go to telemetry."""
+
+    def __init__(self, path, code, hint):
+        super().__init__(hint)
+        self.path = path
+        self.code = code
+
+
 def fingerprint(resume: str, job: str) -> str:
     return hashlib.sha256(
         json.dumps([resume, job], ensure_ascii=False).encode()
@@ -73,12 +82,19 @@ class Engine:
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", output.strip())
         return schema.model_validate_json(text).model_dump()
 
-    def structured_run(self, agent, context, schema):
+    def structured_run(self, agent, context, schema, *, verify=None):
         prompt = json.dumps(context, ensure_ascii=False)
         for attempt in range(2):
             output = agent.run(prompt)
+            hint = ""
             try:
-                return self.parse(output, schema)
+                draft = self.parse(output, schema)
+                if verify is not None:
+                    verify(draft)
+                return draft
+            except RejectedOutput as exc:
+                hint = str(exc)
+                errors = [{"path": exc.path, "type": exc.code}]
             except (ValidationError, ValueError) as exc:
                 errors = (
                     [
@@ -88,21 +104,22 @@ class Engine:
                     if isinstance(exc, ValidationError)
                     else [{"path": "", "type": "empty_output"}]
                 )
-                state = CURRENT_CALL.get()
-                if state is not None:
-                    state["validation_errors"] = errors
-                if attempt:
-                    fields = "、".join(e["path"] or "JSON 根对象" for e in errors)
-                    raise ModelError(
-                        f"模型结构校验失败，自动修正一次后仍未通过：{fields}。请重试；原有材料和记录已保留。"
-                    ) from None
-                if state is not None:
-                    state["repairs"] += 1
-                prompt = (
-                    "上次输出未通过结构校验。请依据原始任务重新返回完整 JSON 对象，不要 Markdown 或说明文字。"
-                    "不得猜测证据或修改原始 ID。错误字段与类型："
-                    + json.dumps(errors, ensure_ascii=False)
-                )
+            state = CURRENT_CALL.get()
+            if state is not None:
+                state["validation_errors"] = errors
+            if attempt:
+                fields = "、".join(e["path"] or "JSON 根对象" for e in errors)
+                raise ModelError(
+                    f"自动修正一次后仍未通过校验（{fields}）。{hint}原有记录已保留，请确认后重试。"
+                ) from None
+            if state is not None:
+                state["repairs"] += 1
+            prompt = (
+                "上次输出未通过校验。请依据原始任务返回完整 JSON 对象，不要 Markdown 或说明文字。"
+                "不得猜测证据或修改原始 ID。"
+                + hint
+                + json.dumps(errors, ensure_ascii=False)
+            )
 
     def live(self, stage: str, context: dict, schema: type[BaseModel]) -> dict:
         if not settings()["configured"]:

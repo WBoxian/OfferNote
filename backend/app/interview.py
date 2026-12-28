@@ -1,10 +1,10 @@
 """持久化面试状态机：模型提议动作，程序核验后原子提交。"""
 
 import copy
-import re
 from time import perf_counter
 
-from .agent_tools import InterviewTools, allowed_actions
+from .agent_tools import InterviewTools
+from .transition import allowed_actions, validate
 from . import memory
 from .retrieval import plan_topics, practice_question
 from .turns import advance
@@ -13,7 +13,6 @@ from .prompts import PROMPT_VERSION
 from .rubric import RUBRIC
 from .schemas import InterviewDecision
 from .review import (
-    valid_refs,
     demo_judgement as demo_judgement,
     judge as judge,
     reference_answers as reference_answers,
@@ -94,10 +93,6 @@ def new_session(engine, workspace, body, weak_topics):
     )
     decide(engine, session)
     return session
-
-
-def normalized(text):
-    return re.sub(r"[\W_]+", "", text.casefold())
 
 
 def close_topic(session, closure, reason):
@@ -235,60 +230,13 @@ def decide(engine, session):
     tools = session.pop("_step_tool_events", [])
     action, target_id = raw["action"], raw["topic_id"]
     topics = {t["id"]: t for t in session["topics"]}
-    if action not in allowed_actions(session) or target_id not in topics:
-        raise ModelError(
-            "面试 Agent 返回了当前状态不允许的动作，本次回答未保存，请重试。"
-        )
+    # The commit boundary also covers offline, cached and injected engine outputs.
+    validate(session, raw, tools)
     current_id = session["current_topic_id"]
     progress = raw["progress"]
-    if progress["evidence"] and not valid_refs(
-        progress["evidence"], session, current_id
-    ):
-        raise ModelError("Agent 的主题判断引用了不存在的回答，本次结果未保存。")
-    if progress["covered"] and not progress["evidence"]:
-        raise ModelError("Agent 未提供已核实维度的回答证据。")
-    if action == "ask_followup" and target_id != current_id:
-        raise ModelError("继续追问必须留在当前主题。")
-    if action == "switch_topic" and topics[target_id]["status"] != "unvisited":
-        raise ModelError("Agent 试图重新打开已访问的主题，请重试。")
-    if current_id and action != "ask_followup" and raw["closure"] is None:
-        raise ModelError("Agent 未提供主题结束依据。")
-    if action == "finish" and (target_id != current_id or raw["question"] is not None):
-        raise ModelError("结束动作不能生成下一道问题。")
     question = raw["question"]
-    if action != "finish":
-        if question is None:
-            raise ModelError("Agent 未返回下一道问题。")
-        if reused:
-            question["origin_id"] = reused["id"]
-        if question.get("card_id") and question["card_id"] not in {
-            c["id"]
-            for c in session.get("plan", {}).get("candidates", {}).get(target_id, [])
-        }:
-            raise ModelError("Agent 引用了不属于本主题的题库条目。")
-        if (
-            question["source_quote"]
-            and question["source_quote"] not in session["snapshot"]["resume"]
-        ):
-            raise ModelError("问题引用了冻结简历中不存在的内容。")
-        if any(
-            normalized(q["text"]) == normalized(question["text"])
-            for q in session["questions"]
-        ):
-            raise ModelError("Agent 重复了已经问过的问题，本次结果未保存，请重试。")
-        if (
-            session["mode"] == "live"
-            and action == "switch_topic"
-            and not any(
-                e["name"] == "read_material_evidence"
-                and e["topic_id"] == target_id
-                and e["status"] == "success"
-                for e in tools
-            )
-        ):
-            raise ModelError(
-                "Agent 未成功读取新主题材料。请检查模型的原生工具调用能力。"
-            )
+    if reused:
+        question["origin_id"] = reused["id"]
     if current_id:
         current = topics[current_id]
         current.update(gaps=progress["gaps"], contradictions=progress["contradictions"])
@@ -339,6 +287,7 @@ def answer_turn(engine, session, body):
             "request_id": body.request_id,
             "question": copy.deepcopy(question),
             "answer": body.answer,
+            **({"retained_quote": body.retained_quote} if body.retained_quote else {}),
             "created_at": now(),
         }
     )

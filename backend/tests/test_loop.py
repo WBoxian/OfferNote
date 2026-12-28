@@ -7,7 +7,9 @@ from app.agent_tools import InterviewTools
 from app.context_window import compress
 from app import context_window
 from app.engine import Engine, ModelError
-from app.usage import begin_call, end_call
+from app.usage import CURRENT_CALL, begin_call, end_call
+from app.schemas import InterviewDecision
+from app.transition import validate
 from app.export import decision_trace
 
 
@@ -130,7 +132,7 @@ def test_fail_closed(scenario, monkeypatch, fault):
 def test_exact_evidence_restores_full_history_on_fault(monkeypatch):
     turns = [
         {
-            "answer": "我做过指标设计。灰度观察。只有拿到书面许可才能上线。等待复核。",
+            "answer": "我做过指标设计。评审当天同事们把两套方案放在一起做了直观的演示方便大家比较差异。只有拿到书面许可才能上线。等待复核。",
             "turn_id": str(i),
         }
         for i in range(4)
@@ -169,3 +171,117 @@ def test_trace_never_copies_model_or_tool_text():
     )
     assert private not in json.dumps(record)
     assert record["steps"][0]["loop"] == {"prior_chars": 44, "model_ms": [14]}
+
+
+def test_manual_retention_is_verbatim_and_part_of_the_idempotency_key(client):
+    from workflow_fixtures import prepared, session
+
+    w = prepared(client)
+    s = session(client, w)
+    url = f"/api/workspaces/{w['id']}/sessions/{s['id']}/answers"
+    quote = "数据先经过审核，再按城市划分给不同的人处理。"
+    payload = dict(
+        question_id=s["questions"][0]["id"],
+        answer="我的分工如下。" + quote + "这样便于复查。",
+        request_id="marked-001",
+    )
+    for bad in ("数据按城市划分", " ", "字" * 321):
+        assert (
+            client.post(url, json=dict(payload, retained_quote=bad)).status_code == 422
+        )
+    ok = dict(payload, retained_quote=quote)
+    for _ in range(2):
+        result = client.post(url, json=ok)
+        assert result.status_code == 200
+        turns = result.json()["sessions"][-1]["turns"]
+        assert [t["retained_quote"] for t in turns] == [quote]
+    assert client.post(url, json=payload).status_code == 409
+    assert quote not in str(decision_trace(result.json()["sessions"][-1]))
+
+
+def test_first_short_decision_and_multi_sentence_excerpt_survive():
+    detail = "当时库里保存的样例分为日常样例和从工单里整理的异常输入两类。第一份表交给业务同事完成复查，第二份表由值班人员按时间排序。"
+    raw = "先说背景。转为人工。" + detail + "这就是过程。"
+    history = [{"turn_id": str(i), "answer": raw} for i in range(4)]
+    result = compress(
+        history, {}, threshold=1, marked=[{"turn_id": "0", "quote": detail}]
+    )
+    assert detail in result.entries[0]["answer"]
+    assert detail not in result.entries[1]["answer"]
+    assert "转为人工。" in result.entries[1]["answer"]
+    assert result.entries[-1] == history[-2]
+
+
+def opening(loop):
+    loop.tools.session.update(
+        mode="live",
+        questions=[],
+        current_topic_id=None,
+        turns=[],
+        budget={"total_turns": 5, "max_topic_turns": 3},
+    )
+    return {
+        "action": "switch_topic",
+        "topic_id": "t",
+        "reason": "先核对技术方案。",
+        "question": {
+            "text": "请说明这个系统的设计依据。",
+            "topic": "检索",
+            "intent": "设计",
+            "criteria": ["事实", "范围"],
+        },
+    }
+
+
+def decide(loop):
+    return Engine(None).structured_run(
+        loop,
+        {},
+        InterviewDecision,
+        verify=lambda raw: validate(loop.tools.session, raw, loop.tools.events),
+    )
+
+
+def test_missing_read_can_use_remaining_tool_budget_during_repair(scenario):
+    loop, queue, modes = scenario
+    draft = json.dumps(opening(loop))
+    queue.extend(
+        [
+            reply(body=draft),
+            reply(call("read_material_evidence", '{"topic_id":"t"}')),
+            reply(body=draft),
+        ]
+    )
+    assert decide(loop)["topic_id"] == "t"
+    assert modes == ["auto"] * 3 and loop.rounds == 1
+    assert "missing_read" in loop.messages[3]["content"]
+    assert CURRENT_CALL.get()["repairs"] == 1
+
+
+def test_second_bad_transition_stops_without_persisting_candidate_text(scenario):
+    loop, queue, modes = scenario
+    draft = opening(loop)
+    draft["question"]["source_quote"] = "绝对不应被记入日志的模型内容"
+    queue.extend([reply(body=json.dumps(draft))] * 2)
+    with pytest.raises(ModelError, match=r"question\.source_quote") as exc:
+        decide(loop)
+    state = CURRENT_CALL.get()
+    assert len(modes) == 2 and state["repairs"] == 1
+    assert state["validation_errors"] == [
+        {"path": "question.source_quote", "type": "unverified_quote"}
+    ]
+    assert draft["question"]["source_quote"] not in str(exc.value)
+    assert not loop.tools.session["questions"] and not loop.tools.session["turns"]
+
+
+def test_schema_and_business_rejections_share_one_repair(scenario):
+    loop, queue, modes = scenario
+    draft = opening(loop)
+    draft["progress"] = {"covered": ["ownership"]}
+    queue.extend([reply(body="malformed"), reply(body=json.dumps(draft))])
+    with pytest.raises(ModelError, match="progress.covered"):
+        decide(loop)
+    assert len(modes) == 2
+    assert CURRENT_CALL.get()["validation_errors"] == [
+        {"path": "progress.covered", "type": "missing_evidence"}
+    ]

@@ -305,6 +305,7 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
             if turn["request_id"] == body.request_id:
                 if (
                     turn["answer"] != body.answer
+                    or turn.get("retained_quote", "") != body.retained_quote
                     or turn["question"]["id"] != body.question_id
                 ):
                     raise HTTPException(409, "同一请求标识不能用于不同回答。")

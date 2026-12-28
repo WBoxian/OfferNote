@@ -224,3 +224,58 @@ def test_failed_embedding_falls_back_to_keywords(monkeypatch):
     assert bank.search("RAG")["mode"] == "bm25"
     with pytest.raises(retrieval.EncodingError):
         bank.search("RAG", mode="dense")
+
+
+def test_scope_limits_lookup_snapshot_and_confirmation(client, monkeypatch):
+    path, item, doc = setup(client, monkeypatch)
+    upload = client.post(
+        path,
+        files={
+            "file": (
+                "second.md",
+                "分片提交失败要向另一个项目组报告，禁止套用其他手册。".encode(),
+            )
+        },
+    )
+    assert len(upload.json()) == 2
+    query = {"q": "分片提交失败", "source_id": doc["id"]}
+    response = client.post(path + "/search", json=query).raise_for_status().json()
+    assert {hit["name"] for hit in response["results"]} == {"manual.md"}
+    request = dict(query, stamp=response["stamp"], consent=True)
+    # An identical first result alone cannot authorize a broader query or public search.
+    assert (
+        client.post(path + "/answer", json=dict(request, source_id=None)).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            path + "/verify", json=dict(query, mode="pypi", consent=True)
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(path + "/answer", json=dict(request, mode="tavily")).status_code
+        == 422
+    )
+    engine = client.app.state.engine
+    monkeypatch.setattr(
+        engine, "call", lambda *args: demo_decision(engine, args[3]["session"])
+    )
+    live = new_session(
+        engine,
+        item,
+        SessionInput(
+            mode="live", selected_sources={**query, "stamp": response["stamp"]}
+        ),
+        [],
+    )
+    assert live["plan"]["sources"] == response["results"]
+    foreign = client.post("/api/workspaces", json={"name": "隔离工作区"}).json()
+    assert (
+        client.post(
+            f"/api/workspaces/{foreign['id']}/knowledge/search", json=query
+        ).status_code
+        == 409
+    )
+    assert client.delete(path + "/" + doc["id"]).is_success
+    assert client.post(path + "/answer", json=request).status_code == 409

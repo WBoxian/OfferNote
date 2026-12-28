@@ -153,14 +153,17 @@ def ingest(store, wid, name, content):
         BUILD_SLOTS.release()
 
 
-def search(store, wid, q, mode):
+def search(store, wid, q, mode, source_id=None):
     store.get(wid)
     start = perf_counter()
     documents = []
     with store.connect() as con:
         rows = con.execute(
-            "SELECT * FROM sources WHERE wid=? ORDER BY name", (wid,)
+            "SELECT * FROM sources WHERE wid=? AND (? IS NULL OR id=?) ORDER BY name",
+            (wid, source_id, source_id),
         ).fetchall()
+    if source_id and not rows:
+        raise Conflict("所选资料已失效，请重新选择可用资料。")
     model = encoder() if rows and mode != "bm25" else None
     for row in rows:
         parents, children, counts = json.loads(row["body"])
@@ -186,7 +189,7 @@ def search(store, wid, q, mode):
         actual = "bm25"
         hits = library.search(q, actual)
     stamp = hashlib.sha256(
-        json.dumps([q, actual, hits], sort_keys=True).encode()
+        json.dumps([q, actual, source_id, hits], sort_keys=True).encode()
     ).hexdigest()
     return dict(
         results=hits,
@@ -198,7 +201,7 @@ def search(store, wid, q, mode):
 
 
 def confirmed(store, wid, selection):
-    bundle = search(store, wid, selection.q, selection.mode)
+    bundle = search(store, wid, selection.q, selection.mode, selection.source_id)
     if bundle["stamp"] != selection.stamp or not bundle["results"]:
         raise Conflict("项目资料或问题已变更，请重新检索并确认要发送的片段。")
     return bundle

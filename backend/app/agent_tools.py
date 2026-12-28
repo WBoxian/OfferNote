@@ -9,6 +9,7 @@ from .context_window import compress
 from .operations import check
 from .prompts import DATA_RULES, INTERVIEW_PROMPT
 from .store import uid
+from .transition import decision_targets, validate
 
 
 class InterviewTools:
@@ -152,7 +153,13 @@ def native_decision(engine, session, schema):
         if current
         else []
     )
-    memory = compress(history, current)
+    marked = [
+        {"turn_id": t["id"], "quote": t["retained_quote"]}
+        for t in session["turns"]
+        if t.get("retained_quote")
+        and t["question"]["topic_id"] == session["current_topic_id"]
+    ]
+    memory = compress(history, current, marked=marked)
     tools.recall = {t["turn_id"]: t for t in history if t["turn_id"] in memory.omitted}
     agent = Loop(
         engine.make_llm(timeout=90)._client,
@@ -167,19 +174,28 @@ def native_decision(engine, session, schema):
     context = {
         "current_topic_history": memory.entries,
         "recallable_turn_ids": memory.omitted,
-        "topics": session["topics"],
+        "topics": [
+            {
+                k: t[k]
+                for k in ("id", "title", "status", "covered", "gaps", "contradictions")
+                if k in t
+            }
+            for t in session["topics"]
+        ],
         "current_topic_id": session["current_topic_id"],
-        "latest_turn": session["turns"][-1] if session["turns"] else None,
+        # Use the same projection as prior turns. No question/request IDs to misquote.
+        "latest_turn": history[-1] if history else None,
         "remaining_turns": session["budget"]["total_turns"] - len(session["turns"]),
         "max_topic_turns": session["budget"]["max_topic_turns"],
         "allowed_targets": decision_targets(session),
-        "current_topic_turns": sum(
-            t["question"]["topic_id"] == current["id"] for t in session["turns"]
-        )
-        if current
-        else 0,
+        "current_topic_turns": len(history),
     }
-    result = engine.structured_run(agent, context, schema)
+    result = engine.structured_run(
+        agent,
+        context,
+        schema,
+        verify=lambda draft: validate(session, draft, tools.events),
+    )
     session["_step_tool_events"] = tools.events
     session["_loop"] = {
         **memory.metrics,
@@ -188,30 +204,6 @@ def native_decision(engine, session, schema):
         "stop": "structured_output",
     }
     return result
-
-
-def decision_targets(session):
-    """Expose legal action/ID pairs before generation, independently verified on commit."""
-    return {
-        action: [t["id"] for t in session["topics"] if t["status"] == "unvisited"]
-        if action == "switch_topic"
-        else [session["current_topic_id"]]
-        for action in allowed_actions(session)
-    }
-
-
-def allowed_actions(session):
-    if session["current_topic_id"] is None:
-        return ["switch_topic"]
-    can_switch = any(t["status"] == "unvisited" for t in session["topics"])
-    actions = ["switch_topic" if can_switch else "finish"]
-    count = sum(
-        t["question"]["topic_id"] == session["current_topic_id"]
-        for t in session["turns"]
-    )
-    if count < session["budget"]["max_topic_turns"]:
-        actions.insert(0, "ask_followup")
-    return actions
 
 
 def probe_native_tools(engine):

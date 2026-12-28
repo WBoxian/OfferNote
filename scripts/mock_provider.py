@@ -71,7 +71,7 @@ def response_for(body):
             turn = context["latest_turn"]
             progress.update(
                 covered=["ownership"],
-                evidence=[{"turn_id": turn["id"], "quote": turn["answer"][:40]}],
+                evidence=[{"turn_id": turn["turn_id"], "quote": turn["answer"][:40]}],
             )
         question = (
             None
@@ -88,7 +88,9 @@ def response_for(body):
             "action": action,
             "topic_id": target["id"],
             "reason": "根据本轮回答继续核实或切换主题。",
-            "closure": None if action == "ask_followup" else "sufficient",
+            "closure": None
+            if not current or action == "ask_followup"
+            else "sufficient",
             "question": question,
             "progress": progress,
         }

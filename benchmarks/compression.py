@@ -12,6 +12,7 @@ from scenarios import profiles, workflows
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "backend"))
 from app.agent_tools import native_decision  # noqa: E402
+from app.context_window import compress  # noqa: E402
 from app.schemas import InterviewDecision  # noqa: E402
 
 # Seven distinct narratives, with an explicit insertion position for labelled claims.
@@ -94,41 +95,65 @@ def replay(index, rows):
     engine = SimpleNamespace(
         store=None,
         make_llm=lambda **_: SimpleNamespace(_client=None),
-        structured_run=lambda loop, prompt, _: (loop, prompt),
+        structured_run=lambda loop, prompt, _, **kwargs: (loop, prompt),
     )
     loop, prompt = native_decision(engine, session, InterviewDecision)
-    assert prompt["latest_turn"] == session["turns"][-1]
+    latest = session["turns"][-1]
+    assert prompt["latest_turn"] == {
+        "turn_id": latest["id"],
+        "question": latest["question"]["text"],
+        "answer": latest["answer"],
+    }
     full = {t["id"]: t["answer"] for t in session["turns"][:-1]}
     recent = dict(list(full.items())[-4:])  # parent 604f4b3, history[-5:-1]
     selected = {t["turn_id"]: t["answer"] for t in prompt["current_topic_history"]}
     assert selected["turn-6"] == full["turn-6"]
     assert session["_loop"]["prior_chars"] > 1800
-    counts = Counter()
-    for name, answer in (("full", full), ("last4", recent), ("excerpt", selected)):
-        counts[f"{name}_chars"] = sum(map(len, answer.values()))
+    results = {}
+
+    def measure(name, answer):
+        metrics = {"chars": sum(map(len, answer.values()))}
         for i, (kind, fact) in enumerate(labels):
-            counts[f"{name}_{kind}"] = int(fact in answer.get(f"turn-{i}", ""))
-    # At most one targeted read per profile. An oracle selects the missing decision ID.
-    turn_id = (
-        f"turn-{next(i for i, (kind, _) in enumerate(labels) if kind == 'decision')}"
-    )
-    if not counts["excerpt_decision"]:
+            metrics[kind] = int(fact in answer.get(f"turn-{i}", ""))
+        results[name] = metrics
+
+    measure("full", full)
+    measure("last4", recent)
+    history = [{"turn_id": t["id"], "answer": t["answer"]} for t in session["turns"]]
+    for limit in (0, 12, 16, 20, 24, 28, 32, 40):
+        window = compress(history, session["topics"][0], short_clause=limit)
+        measure(f"clause_{limit}", {t["turn_id"]: t["answer"] for t in window.entries})
+    measure("automatic", selected)
+    # One explicit lookup of the missing fact's known ID, not an LLM recall rate.
+    detail = next(i for i, (key, _) in enumerate(labels) if key == "detail")
+    turn_id = f"turn-{detail}"
+    if not results["automatic"]["detail"]:
         assert turn_id in prompt["recallable_turn_ids"]
         fn = SimpleNamespace(
             name="read_turn", arguments=json.dumps({"turn_id": turn_id})
         )
         recalled = json.loads(loop.observation(SimpleNamespace(function=fn)))
-        counts["targeted_reads"] = 1
-        counts["exact_readbacks"] = int(recalled["answer"] == full[turn_id])
-    return counts
+        results["automatic"].update(
+            targeted_reads=1, exact_readbacks=int(recalled["answer"] == full[turn_id])
+        )
+
+    # Simulate a candidate highlighting the exact technical detail before submitting.
+    session["turns"][detail]["retained_quote"] = labels[detail][1]
+    _, pinned = native_decision(engine, session, InterviewDecision)
+    measure(
+        "user_marked",
+        {t["turn_id"]: t["answer"] for t in pinned["current_topic_history"]},
+    )
+    return results
 
 
 def evaluate():
-    counts = Counter()
+    totals = {}
     cases = profiles() + workflows()
     for idx, rows in enumerate(cases):
-        counts.update(replay(idx, rows))
-    return {"histories": len(cases), "turns_each": 8, **dict(sorted(counts.items()))}
+        for name, result in replay(idx, rows).items():
+            totals.setdefault(name, Counter()).update(result)
+    return {"histories": len(cases), "turns_each": 8, "methods": totals}
 
 
 if __name__ == "__main__":

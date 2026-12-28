@@ -21,7 +21,7 @@ def sentences(text):
     return [s for s in re.split(r"(?<=[。！？；\n])", text) if s.strip()]
 
 
-def anchors(turn, evidence):
+def anchors(turn, evidence, short_clause):
     text = turn["answer"]
     clauses = sentences(text)
     if not clauses:
@@ -32,7 +32,12 @@ def anchors(turn, evidence):
         dict.fromkeys(
             [
                 clauses[0],
-                *(s for s in clauses[1:-1] if ANCHOR.search(s)),
+                # Terse decisions often have neither numbers nor words such as "负责".
+                *(
+                    s
+                    for s in clauses[1:-1]
+                    if len(s.strip()) <= short_clause or ANCHOR.search(s)
+                ),
                 clauses[-1],
                 *required,
             ]
@@ -57,17 +62,17 @@ def extract(text, keep):
     return "\n[…]\n".join(text[a:b] for a, b in merged)
 
 
-def compress(history, topic, *, threshold=1800):
+def compress(history, topic, *, threshold=1800, short_clause=24, marked=()):
     """Latest answer travels separately. Retain the preceding turn verbatim as well."""
     earlier = history[:-1]
-    evidence = topic.get("evidence", []) if topic else []
+    evidence = [*(topic or {}).get("evidence", []), *marked]
     before = sum(len(row["answer"]) for row in earlier)
     entries, omitted = [], []
     pins = restored = 0
     for i, turn in enumerate(earlier):
         text = turn["answer"]
         if before > threshold and i < len(earlier) - 1:
-            keep = anchors(turn, evidence)
+            keep = anchors(turn, evidence, short_clause)
             pins += len(keep)
             candidate = extract(text, keep)
             # Check the rendered excerpt, not just the list of extracted strings.
