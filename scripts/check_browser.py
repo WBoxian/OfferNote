@@ -34,6 +34,7 @@ def local_workbench():
             OFFERNOTE_MODEL="",
             OFFERNOTE_BASE_URL="",
             OFFERNOTE_MCP_URL="",
+            OFFERNOTE_TAVILY_API_KEY="",
             OFFERNOTE_REDIS_URL="",
         )
         sys.path.insert(0, str(ROOT / "backend"))
@@ -160,6 +161,10 @@ def check_sources(page):
     click("联网核实")
     expect(page.get_by_role("alert")).to_contain_text("请求限流")
     expect(public).to_have_value("FastAPI lifespan")
+    direct = page.get_by_role("link", name="FastAPI")
+    expect(direct).to_have_attribute("href", "https://fastapi.tiangolo.com/")
+    expect(direct).to_have_attribute("rel", "noopener noreferrer")
+    expect(page.get_by_role("button", name="用 Tavily 账号重查")).to_have_count(0)
     expect(hit).to_have_count(0)
 
 

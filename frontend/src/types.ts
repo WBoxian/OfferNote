@@ -161,6 +161,7 @@ export interface Settings {
   max_tokens: number
   protocol: string
   api_key_configured: boolean
+  tavily_configured: boolean
   configured: boolean
   model: string
   adapter: string

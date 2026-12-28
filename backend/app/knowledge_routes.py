@@ -33,6 +33,10 @@ class PublicQuery(BaseModel):
     consent: Literal[True]
 
 
+class Verification(PublicQuery):
+    use_account: bool = Field(default=False, strict=True)
+
+
 class PublicGenerate(PublicQuery):
     stamp: Digest
 
@@ -90,9 +94,9 @@ def register_knowledge(app, store, engine):
         return knowledge.search(store, wid, body.q, body.mode, body.source_id)
 
     @app.post(ROOT + "/verify")
-    def verify(wid: str, body: PublicQuery):
+    def verify(wid: str, body: Verification):
         store.get(wid)
-        result = freshness.verify(body.mode, body.q)
+        result = freshness.verify(body.mode, body.q, use_account=body.use_account)
         key = digest(wid, body.q, result)
         with lock:
             recent[key] = (monotonic(), result)

@@ -75,6 +75,7 @@ def public_settings():
     return {
         "configured": all(values[k] for k in ("API_KEY", "BASE_URL", "MODEL")),
         "api_key_configured": bool(values["API_KEY"]),
+        "tavily_configured": bool(os.getenv("OFFERNOTE_TAVILY_API_KEY", "").strip()),
         "base_url": values["BASE_URL"],
         "model": values["MODEL"],
         "max_tokens": int(values["MAX_TOKENS"] or 12000),

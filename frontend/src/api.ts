@@ -1,6 +1,14 @@
 import { tracked } from './jobs'
 export const connectionEvent = 'offernote-connection'
 
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 export async function api<T>(
   path: string,
   method = 'GET',
@@ -35,7 +43,7 @@ export async function api<T>(
       } catch {
         /* Non-JSON errors retain their status. */
       }
-      throw new Error(message)
+      throw new ApiError(response.status, message)
     }
     return response.status === 204 ? (undefined as T) : response.json()
   })

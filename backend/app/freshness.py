@@ -1,5 +1,6 @@
 """Opt-in verification of a typed, public technical question. No workspace material is accepted."""
 
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -82,7 +83,7 @@ def package(client, name):
     ]
 
 
-def docs(client, question):
+def docs(client, question, *, use_account=False):
     if (
         len(question) < 3
         or PRIVATE.search(question)
@@ -92,11 +93,17 @@ def docs(client, question):
         raise HTTPException(
             422, "仅提交公开技术问题。请去除路径、联系方式、标识符及密钥。"
         )
+    headers = {"X-Tavily-Access-Mode": "keyless"}
+    if use_account:
+        key = os.getenv("OFFERNOTE_TAVILY_API_KEY", "").strip()
+        if not key:
+            raise HTTPException(409, "尚未配置 Tavily 密钥，请使用免密检索。")
+        headers = {"Authorization": f"Bearer {key}"}
     result = request(
         client,
         "POST",
         "https://api.tavily.com/search",
-        headers={"X-Tavily-Access-Mode": "keyless"},
+        headers=headers,
         json={
             "query": question,
             "search_depth": "basic",
@@ -120,14 +127,18 @@ def docs(client, question):
     return list(out.values())[:3]
 
 
-def verify(source, query):
+def verify(source, query, *, use_account=False):
+    if use_account and source != "tavily":
+        raise HTTPException(422, "仅官方文档搜索可使用 Tavily 账号。")
     try:
         with httpx.Client(
             timeout=httpx.Timeout(10, connect=4), follow_redirects=False
         ) as client:
             attach(client)
             results = (
-                package(client, query) if source == "pypi" else docs(client, query)
+                package(client, query)
+                if source == "pypi"
+                else docs(client, query, use_account=use_account)
             )
             check()
     except (

@@ -279,3 +279,36 @@ def test_scope_limits_lookup_snapshot_and_confirmation(client, monkeypatch):
     )
     assert client.delete(path + "/" + doc["id"]).is_success
     assert client.post(path + "/answer", json=request).status_code == 409
+
+
+def test_tavily_account_only_on_explicit_retry(client, monkeypatch):
+    from app.config import public_settings
+
+    path, _, _ = setup(client, monkeypatch)
+    headers = []
+
+    def fetch(_, method, url, **kwargs):
+        assert url == "https://api.tavily.com/search"
+        headers.append(kwargs["headers"])
+        if "Authorization" not in kwargs["headers"]:
+            raise freshness.HTTPException(429, "limited")
+        return {"results": []}
+
+    monkeypatch.setattr(freshness, "request", fetch)
+    monkeypatch.setenv("OFFERNOTE_TAVILY_API_KEY", "fixture-value")
+    assert public_settings()["tavily_configured"]
+    assert "fixture-value" not in repr(public_settings())
+    q = {"q": "FastAPI lifespan", "mode": "tavily", "consent": True}
+
+    def post(**overrides):
+        return client.post(path + "/verify", json={**q, **overrides})
+
+    assert post().status_code == 429
+    assert headers == [{"X-Tavily-Access-Mode": "keyless"}]
+    assert post(use_account="true").status_code == 422
+    assert post(use_account=True, mode="pypi").status_code == 422
+    assert post(use_account=True).status_code == 200
+    assert headers[-1] == {"Authorization": "Bearer fixture-value"}
+    monkeypatch.delenv("OFFERNOTE_TAVILY_API_KEY")
+    assert post(use_account=True).status_code == 409
+    assert len(headers) == 2

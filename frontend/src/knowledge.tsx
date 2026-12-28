@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, BookOpen, FilePlus2, Search, Trash2 } from 'lucide-react'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { Badge, Button, EmptyState, Notice, Panel } from './components'
 import { useWorkbench, type SourceSelection } from './context'
 import type { Workspace } from './types'
@@ -34,6 +34,15 @@ const labels = {
   pypi: 'PyPI 版本',
   tavily: '官方文档',
 }
+const references = [
+  ['FastAPI', 'https://fastapi.tiangolo.com/'],
+  ['Python', 'https://docs.python.org/3/'],
+  ['Pydantic', 'https://docs.pydantic.dev/'],
+  ['Redis', 'https://redis.io/'],
+  ['PostgreSQL', 'https://www.postgresql.org/docs/'],
+  ['Docker', 'https://docs.docker.com/'],
+  ['React', 'https://react.dev/'],
+]
 const kinds: Record<string, string> = {
   table: '表格',
   caption: '图注',
@@ -52,6 +61,7 @@ export function Knowledge({ workspace, remote }: { workspace: Workspace; remote:
   const [q, setQ] = useState('')
   const [scope, setScope] = useState('')
   const source_id = !remote && scope ? scope : undefined
+  const [limited, setLimited] = useState(false)
   const [error, setError] = useState('')
   const [response, setResponse] = useState<Bundle>()
   const [claims, setClaims] = useState<Claim[]>()
@@ -75,6 +85,7 @@ export function Knowledge({ workspace, remote }: { workspace: Workspace; remote:
   }, [base, remote])
 
   function reset() {
+    setLimited(false)
     setClaims(undefined)
     setResponse(undefined)
     setError('')
@@ -114,18 +125,26 @@ export function Knowledge({ workspace, remote }: { workspace: Workspace; remote:
       if (scope === row.id || next.length < 2) setScope('')
     }, '正在移除索引…')
   }
-  function search() {
+  function search(useAccount = false) {
     if (!q.trim() || sending) return
     reset()
     edit(
       async () => {
-        const result = await api<Bundle>(base + (remote ? '/verify' : '/search'), 'POST', {
-          q: q.trim(),
-          mode,
-          source_id,
-          consent: remote ? true : undefined,
-        })
-        setResponse(result)
+        try {
+          const result = await api<Bundle>(base + (remote ? '/verify' : '/search'), 'POST', {
+            q: q.trim(),
+            mode,
+            source_id,
+            consent: remote ? true : undefined,
+            use_account: useAccount || undefined,
+          })
+          setResponse(result)
+        } catch (err) {
+          setLimited(
+            !useAccount && mode === 'tavily' && err instanceof ApiError && err.status === 429,
+          )
+          throw err
+        }
       },
       remote ? '正在核实公开资料…' : '正在检索本地项目资料…',
     )
@@ -246,7 +265,30 @@ export function Knowledge({ workspace, remote }: { workspace: Workspace; remote:
                 : undefined
           }
         >
-          {!response ? (
+          {mode === 'tavily' && !response?.results.length && (error || response) ? (
+            <div className="library-help">
+              <h3>直接查阅官方文档</h3>
+              <p>尚未取得可核对的原文。以下链接只打开官网，不会携带你的问题。</p>
+              <div className="practice-actions">
+                {references.map(([name, href]) => (
+                  <a key={name} href={href} target="_blank" rel="noopener noreferrer">
+                    {name} ↗
+                  </a>
+                ))}
+              </div>
+              {limited &&
+                (settings?.tavily_configured ? (
+                  <Button onClick={() => search(true)} disabled={sending}>
+                    用 Tavily 账号重查（可能计费）
+                  </Button>
+                ) : (
+                  <p>
+                    需要使用自己的额度时，在 .env 配置 OFFERNOTE_TAVILY_API_KEY
+                    并重启。账号重查需手动确认。
+                  </p>
+                ))}
+            </div>
+          ) : !response ? (
             <EmptyState
               title={
                 remote ? '按需查证' : !files.length ? '导入第一份项目资料' : '从一个项目问题开始'
