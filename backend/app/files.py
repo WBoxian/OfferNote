@@ -5,6 +5,8 @@ from xml.etree import ElementTree
 
 from pypdf import PdfReader
 
+from .passages import pdf_paragraphs
+
 MAX_BYTES = 5 * 1024 * 1024
 MAX_CHARS = 24000
 
@@ -57,7 +59,7 @@ def extract_text(name: str, content: bytes, *, structured=False) -> str:
                 raise ValueError("PDF 最多支持 30 页。")
             if structured:
                 text = "\f".join(
-                    page.extract_text(extraction_mode="layout") or ""
+                    pdf_paragraphs(page.extract_text(extraction_mode="layout") or "")
                     for page in reader.pages
                 )
             else:

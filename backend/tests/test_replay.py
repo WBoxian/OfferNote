@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parents[2] / "benchmarks"
 sys.path.insert(0, str(HERE))
 import compression  # noqa: E402
 import contention  # noqa: E402
+import formats  # noqa: E402
 import passages  # noqa: E402
 import scope  # noqa: E402
 
@@ -93,3 +94,29 @@ def test_answer_commit_race_between_two_app_instances(tmp_path):
     for row in result["races"].values():
         assert row["single_execution"] == row["idempotent_retries"] == 1
         assert row["conflicts"] + row["replay_responses"] == 1
+
+
+def test_real_file_pipeline_counts_exact_and_newline_relaxed_results_separately():
+    docs, _, held_out = passages.corpus()
+    report = read("format-results.json")
+    assert (
+        report["files_per_format"] == len(docs) == 8 * report["workspaces_per_format"]
+    )
+    assert set(report["formats"]) == {
+        "md",
+        "docx",
+        "a4_raw",
+        "a4_reflow",
+        "narrow_raw",
+        "narrow_reflow",
+    }
+    for entry in report["formats"].values():
+        assert formats.describe(held_out, entry["observations"]) == {
+            "by_field": entry["by_field"],
+            "totals": entry["totals"],
+        }
+    q = held_out[0]
+    name = "fixture.pdf"
+    source = {"name": name, "text": "\n".join(q.required[0]) + q.required[1]}
+    assert formats.observe(q, name, [source], [source]) == [False, None, 0, True]
+    assert formats.observe(q, "other.pdf", [], [source]) == [False, None, 0, False]

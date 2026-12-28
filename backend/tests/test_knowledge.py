@@ -6,7 +6,7 @@ import httpx
 import pytest
 from app import freshness, knowledge, knowledge_routes, retrieval
 from app.files import extract_text
-from app.passages import Layout, split_document, windows
+from app.passages import Layout, split_document, windows, pdf_paragraphs
 from app.agent_tools import InterviewTools
 from app.interview import new_session, demo_decision
 from app.schemas import SessionInput
@@ -312,3 +312,23 @@ def test_tavily_account_only_on_explicit_retry(client, monkeypatch):
     monkeypatch.delenv("OFFERNOTE_TAVILY_API_KEY")
     assert post(use_account=True).status_code == 409
     assert len(headers) == 2
+
+
+def test_pdf_joins_cjk_wraps_without_absorbing_labels_or_table_cells():
+    head = "变更前先选取相同时间段的用户请求，确认分词器将型号中的"
+    tail = "连字符切断。"
+    assert pdf_paragraphs(head + "\n" + tail) == head + tail
+    assert pdf_paragraphs("标题\n" + tail) == "标题\n" + tail
+    for before, after in [
+        (head, "第2节 检索对照"),
+        (head, "图 1 灰度趋势"),
+        (head, "阶段      指标       口径"),
+        (head, " 小标题"),
+        (head, "\n新段落"),
+        (head, "Latency"),
+        (head + "。", tail),
+        ("图 2 " + head, tail),
+        ("指标         " + head, tail),
+    ]:
+        page = before + "\n" + after
+        assert pdf_paragraphs(page) == page

@@ -39,6 +39,28 @@ def windows(text, size, overlap):
             break
 
 
+def table_line(value):
+    return value.count("|") >= 2 or re.search(r"\S\s{3,}\S", value)
+
+
+def pdf_paragraphs(page):
+    """Join soft CJK wraps only within the same unindented body paragraph on a PDF page."""
+    output, pending = [], False
+    for line in page.split("\n"):
+        body = bool(line) and not (
+            line[0].isspace()
+            or TITLE.match(line)
+            or CAPTION.match(line)
+            or table_line(line)
+        )
+        if pending and body and re.match(r"[\u3400-\u9fff]", line):
+            output[-1] += line
+        else:
+            output.append(line)
+        pending = body and len(line) >= 24 and re.search(r"[\u3400-\u9fff]$", line)
+    return "\n".join(output)
+
+
 def elements(text):
     """Preserve literal page boundaries. Never dereference Markdown links."""
     for page, raw in enumerate(text.split("\f"), 1):
@@ -54,7 +76,7 @@ def elements(text):
                     "caption",
                     re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"图注 \1", value),
                 )
-            elif value.count("|") >= 2 or re.search(r"\S\s{3,}\S", value):
+            elif table_line(value):
                 yield (
                     page,
                     "table",
