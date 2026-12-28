@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660" width="1000" height="660" role="img" aria-labelledby="title description">
+  <title id="title">OfferNote 的面试数据流</title>
+  <desc id="description">简历和岗位要求用于备题，项目资料经本地索引、检索和手动确认后可选加入。每轮并行决定下一步并独立评审，校验后提交。继续则追问或切题，结束则按原始问答生成复盘和复练建议。</desc>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path fill="#963a2a" d="M0 0 10 5 0 10Z"/></marker>
+    <style>
+      text{font:16px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#574c43;text-anchor:middle}
+      .heading{font:bold 24px "Noto Serif CJK SC","Songti SC",SimSun,serif;fill:#221c17;text-anchor:start}
+      .index{font:italic bold 25px Georgia,serif;fill:#963a2a}
+      .title{font-size:19px;font-weight:600;fill:#231e19}
+      rect{fill:#fffefb;stroke:#cbbdae;stroke-width:1.25}
+      .main rect{fill:#8f3224;stroke:#8f3224}
+      .main text{fill:#fffaf3}
+      .sub rect{fill:#f7eee4;stroke:#ccb7a1}
+      .link{stroke:#963a2a;stroke-width:2;fill:none;stroke-linejoin:round}
+      .optional{stroke-dasharray:5 4}
+      .hint{fill:#8f3224;font-size:17px;font-weight:600}
+    </style>
+  </defs>
+  <path fill="#fbf9f5" d="M0 0H1000V660H0Z"/>
+  <path fill="none" stroke="#d6cbbf" d="M38 233H962 M38 499H962"/>
+  <text class="heading" x="38" y="39"><tspan class="index">01</tspan><tspan dx="15">按项目备题</tspan></text>
+  <g>
+    <rect x="38" y="58" width="168" height="68" rx="5"/>
+    <text class="title" x="122" y="89">简历和岗位要求</text>
+    <text x="122" y="113">标出待核实的原话</text>
+  </g>
+  <g>
+    <rect x="242" y="58" width="194" height="68" rx="5"/>
+    <text class="title" x="339" y="89">提取考察主题</text>
+    <text x="339" y="113">按岗位要求匹配</text>
+  </g>
+  <g>
+    <rect x="472" y="58" width="218" height="68" rx="5"/>
+    <text class="title" x="581" y="89">检索面试题库</text>
+    <text x="581" y="113">BM25 + BGE → RRF</text>
+  </g>
+  <path class="link" d="M206 92H238" marker-end="url(#tip)"/>
+  <path class="link" d="M436 92H468" marker-end="url(#tip)"/>
+  <g>
+    <rect x="38" y="146" width="168" height="68" rx="5"/>
+    <text class="title" x="122" y="177">项目资料 · 可选</text>
+    <text x="122" y="201">文档与复盘记录</text>
+  </g>
+  <g>
+    <rect x="242" y="146" width="194" height="68" rx="5"/>
+    <text class="title" x="339" y="177">本地建索引</text>
+    <text x="339" y="201">保留表头与图注</text>
+  </g>
+  <g>
+    <rect x="472" y="146" width="218" height="68" rx="5"/>
+    <text class="title" x="581" y="177">检索原文并确认</text>
+    <text x="581" y="201">子块召回 · 回看父块</text>
+  </g>
+  <path class="link optional" d="M206 180H238" marker-end="url(#tip)"/>
+  <path class="link optional" d="M436 180H468" marker-end="url(#tip)"/>
+  <path class="link" d="M690 92H720V136H746" marker-end="url(#tip)"/>
+  <path class="link optional" d="M690 180H720V136"/>
+  <g class="main">
+    <rect x="750" y="97" width="212" height="78" rx="5"/>
+    <text class="title" x="856" y="133">冻结证据并开场</text>
+    <text x="856" y="157">候选题、量表与轮次</text>
+  </g>
+  <path class="link" d="M856 175V321" marker-end="url(#tip)"/>
+  <text class="heading" x="38" y="270"><tspan class="index">02</tspan><tspan dx="15">根据每轮回答决定下一步</tspan></text>
+  <g class="sub">
+    <rect x="750" y="325" width="212" height="78" rx="5"/>
+    <text class="title" x="856" y="361">候选人回答</text>
+    <text x="856" y="385">本题和回答原文</text>
+  </g>
+  <path class="link" d="M750 364H711V322H676" marker-end="url(#tip)"/>
+  <path class="link" d="M711 364V406H676" marker-end="url(#tip)"/>
+  <g>
+    <rect x="310" y="288" width="362" height="68" rx="5"/>
+    <text class="title" x="491" y="319">面试官决策</text>
+    <text x="491" y="343">模型与只读工具往返，最多 2 轮</text>
+  </g>
+  <g>
+    <rect x="310" y="372" width="362" height="68" rx="5"/>
+    <text class="title" x="491" y="403">并行评审本轮回答</text>
+    <text x="491" y="427">独立引用本轮原话，分数不传给面试官</text>
+  </g>
+  <path class="link" d="M310 322H276V364H246" marker-end="url(#tip)"/>
+  <path class="link" d="M310 406H276V364"/>
+  <g class="main">
+    <rect x="38" y="325" width="204" height="78" rx="5"/>
+    <text class="title" x="140" y="361">校验后提交</text>
+    <text x="140" y="385">引文、去重与版本</text>
+  </g>
+  <path class="link" d="M140 403V468H356"/>
+  <path class="link" d="M626 468H856V407" marker-end="url(#tip)"/>
+  <text class="hint" x="491" y="474">继续面试 · 追问细节或切题</text>
+  <path class="link" d="M38 364H17V591H34" marker-end="url(#tip)"/>
+  <text class="hint" x="60" y="451">结束</text>
+  <text class="heading" x="38" y="537"><tspan class="index">03</tspan><tspan dx="15">回看证据，针对性复练</tspan></text>
+  <g>
+    <rect x="38" y="557" width="254" height="68" rx="5"/>
+    <text class="title" x="165" y="588">独立终评</text>
+    <text x="165" y="612">根据原始问答进行六维评分</text>
+  </g>
+  <g>
+    <rect x="364" y="557" width="254" height="68" rx="5"/>
+    <text class="title" x="491" y="588">逐题回看</text>
+    <text x="491" y="612">参考答案与本地笔记</text>
+  </g>
+  <g class="sub">
+    <rect x="690" y="557" width="272" height="68" rx="5"/>
+    <text class="title" x="826" y="588">按薄弱主题复练</text>
+    <text x="826" y="612">仅复用用户认可的追问</text>
+  </g>
+  <path class="link" d="M292 591H360" marker-end="url(#tip)"/>
+  <path class="link" d="M618 591H686" marker-end="url(#tip)"/>
+</svg>
