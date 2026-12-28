@@ -1,12 +1,14 @@
 """Export sanitized decision traces for a completed synthetic run, without API calls."""
 
 from contextlib import closing
+import argparse
 import json
 import sqlite3
 
-from scenarios import materials, profiles, workflows
+from scenarios import profiles, workflows
+from snapshots import load_session
 from score import read
-from meter import RUN_FOLDER
+from meter import FOLDER, RUN_FOLDER
 
 
 def evidence_counts(session):
@@ -56,57 +58,45 @@ def snapshot(conn, row, fixture):
     from app.export import decision_trace
 
     n = row["case"]
-    candidates = conn.execute(
-        """SELECT data FROM workspaces
-        WHERE json_extract(data, '$.name') = ?""",
-        (f"模拟面试 {n}",),
-    )
-    inputs = materials(fixture)
-    matching = []
-    for (raw,) in candidates:
-        item = json.loads(raw)
-        if item["role"] != fixture[0]["role"] or any(
-            item.get(field) != value for field, value in inputs.items()
-        ):
-            continue
-        for session in item["sessions"]:
-            if (
-                session["mode"] == "live"
-                and session["status"] == "completed"
-                and all(session["snapshot"].get(k) == v for k, v in inputs.items())
-                and session["plan"]["encoder"] == row["encoder"]
-                and [turn["request_id"] for turn in session["turns"]]
-                == [f"e2e-{n:03}-{i}" for i in range(row["answered"])]
-            ):
-                matching.append(session)
-    if len(matching) != 1:
-        raise ValueError(
-            f"Expected exactly one matching synthetic interview for case {n}"
-        )
-    return {
-        "case": n,
-        "evidence": evidence_counts(matching[0]),
-        **decision_trace(matching[0]),
-    }
+    session = load_session(conn, row, fixture, row.get("status", "active"))
+    result = {"case": n, **decision_trace(session)}
+    if row["complete"]:
+        result["evidence"] = evidence_counts(session)
+    return result
 
 
 def export(folder):
     runs = read(folder / "e2e.jsonl")
     fixtures = profiles() + workflows()
     url = (folder / "e2e.sqlite3").resolve().as_uri() + "?mode=ro"
+    if {r["prompt_version"] for r in runs} != {folder.name}:
+        raise ValueError("Select a complete, single-protocol source folder")
     with closing(sqlite3.connect(url, uri=True)) as conn:
         records = [
             snapshot(conn, row, fixtures[row["case"] - 1])
             for row in runs
             if row["complete"]
         ]
-    (folder / "decisions.jsonl").write_text(
-        "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records),
-        encoding="utf8",
-        newline="\n",
-    )
-    print(f"Exported traces from {len(records)} of {len(runs)} test sessions.")
+        partial = [
+            snapshot(conn, row, fixtures[row["case"] - 1])
+            for row in runs
+            if not row["complete"]
+            and ("status" in row or row.get("error", "").endswith(" answers"))
+        ]
+    for name, rows in (("decisions", records), ("partial", partial)):
+        (folder / f"{name}.jsonl").write_text(
+            "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows),
+            encoding="utf8",
+            newline="\n",
+        )
+        print(f"Exported {name} from {len(rows)} of {len(runs)} test sessions.")
 
 
 if __name__ == "__main__":
-    export(RUN_FOLDER)
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--version",
+        choices=("interview-v3.2", RUN_FOLDER.name),
+        default=RUN_FOLDER.name,
+    )
+    export(FOLDER / parser.parse_args().version)

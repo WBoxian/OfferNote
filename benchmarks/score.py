@@ -10,6 +10,7 @@ import random
 from statistics import mean
 
 from meter import BILLION, MODEL, charge
+from trace_audit import audit, load_rows
 from app.pricing import LEGACY_MODEL
 
 HERE = Path(__file__).resolve().parent
@@ -460,6 +461,10 @@ def score(folder):
         },
     }
     if model == MODEL:
+        versions = {x.get("prompt_version") for x in runs + e2e}
+        if None in versions or len(versions) != 1:
+            raise ValueError("Refusing to pool different interview protocols")
+        result["prompt_version"] = versions.pop()
         result["total"]["written"] = total["written"]
     # The retrieval corpus, rankings and labels are independent of the chat model.
     rankings = folder if (folder / "retrieval-results.json").is_file() else HERE
@@ -473,11 +478,10 @@ def score(folder):
         result["historical_coverage"] = historical_coverage(old, runs)
     decisions = folder / "decisions.jsonl"
     if decisions.is_file():
-        traces = [
-            json.loads(line)
-            for line in decisions.read_text(encoding="utf8").splitlines()
-        ]
+        traces = load_rows(decisions)
         result["decisions"] = decision_checks(e2e, traces)
+        if model == MODEL:
+            result["audit"] = audit(e2e, traces, load_rows(folder / "partial.jsonl"))
     return result
 
 
