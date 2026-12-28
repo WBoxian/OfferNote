@@ -13,8 +13,6 @@ import os
 import sqlite3
 import time
 
-from filelock import FileLock, Timeout
-
 from live import Events
 from meter import BASE_URL, BILLION, FOLDER, MODEL, Meter, RUN_FOLDER
 from scenarios import profiles, workflows, scripted_answer
@@ -165,6 +163,8 @@ def main():
 
 
 if __name__ == "__main__":
+    from filelock import FileLock, Timeout
+
     try:
         with FileLock(FOLDER / "billing.lock", timeout=0):
             main()

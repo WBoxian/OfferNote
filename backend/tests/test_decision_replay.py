@@ -118,3 +118,83 @@ def test_replay_samples_one_decision_without_grading_or_writing(monkeypatch, acc
     assert measured["repair"] == 1 and measured["model_requests"] == 2
     assert measured["rejection_codes"] == ["invalid_target"]
     assert "unpublished" not in str(measured)
+
+
+def test_paired_recovery_never_credits_singles_or_cross_material():
+    from study import paired
+
+    runs = [failed_decision(), dict(failed_decision(), case=24)]
+
+    def trial(case, arm, passed):
+        return dict(
+            model=MODEL,
+            case=case,
+            prompt_version=ARMS[arm],
+            input_sha256="f" * 64,
+            phase=phase_for(0 if case == 21 else 1, ARMS[arm]),
+            accepted=passed,
+            action="switch_topic" if passed else None,
+            model_requests=1,
+            repair=0,
+            ms=5,
+            usage=[[100, 20, 10, 5]],
+            rejection_codes=[],
+        )
+
+    records = [trial(21, 0, False), trial(21, 1, True), trial(24, 0, True)]
+    result = paired(runs, records)
+    assert result["outcome"]["only_new"] == 1
+    assert result["outcome"]["unpaired"] == 1
+    assert result["paired"][ARMS[0]]["accepted"] == 0
+    with pytest.raises(ValueError, match="duplicate"):
+        paired(runs, records + records[:1])
+    records[1]["input_sha256"] = "9" * 64
+    with pytest.raises(ValueError, match="differ"):
+        paired(runs, records)
+
+
+def test_published_budget_counts_only_unresolved_holds_and_refuses_bad_settlements():
+    from study import ledger, cost, charge, verify_settled
+
+    scope = ARMS[0] + "/e2e"
+    hold = dict(state="hold", cost=50000, id="a", scope=scope + "-1")
+    usage = [100, 20, 10, 5]
+    final = dict(hold, state="settled", usage=usage, cost=charge(*usage))
+    group = ledger([hold, final, dict(hold, id="b")])[scope]
+    assert group["pending"] == group["settled"] == 1
+    assert cost(group) == final["cost"] + hold["cost"]
+    verify_settled([usage], group)
+    with pytest.raises(ValueError, match="reconcile"):
+        verify_settled([usage, usage], group)
+    with pytest.raises(ValueError, match="Settlement"):
+        ledger([hold, dict(final, cost=1)])
+
+
+def test_comparison_uses_only_shared_prefixes_and_keeps_rejected_actions():
+    from study import matched_paths
+
+    start = dict(action="switch_topic", current=None, target="A")
+    follow = dict(action="ask_followup", current="A", target="A")
+    advance = dict(
+        action="switch_topic",
+        current="A",
+        target="B",
+        closure="knowledge_boundary",
+        baseline="ask_followup",
+    )
+    detail = dict(follow, baseline="ask_followup")
+    steps = dict(open=start, follow=follow, stop=advance, more=detail)
+    rows = [
+        {"steps": steps},
+        {"steps": dict(steps, more=dict(detail, error="rejected"))},
+        {"steps": {"open": start, "follow": follow, "more": detail}},
+        {"steps": dict(steps, follow=start)},
+        {"steps": {}},
+    ]
+    counts = matched_paths(rows)
+    assert counts["planned"] == 10 and counts["matched"] == counts["excluded"] == 5
+    assert counts["agent_hits"] == 4 and counts["fixed_hits"] == 3
+    assert counts["delta_pp"] == 20
+    assert counts["by_response"]["stop"]["agent_only"] == 2
+    assert counts["by_response"]["more"]["fixed_only"] == 1
+    assert matched_paths([rows[-1]])["agent_pct"] is None
