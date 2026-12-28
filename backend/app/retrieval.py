@@ -1,6 +1,7 @@
 """Offline, workspace-independent question retrieval. No candidates contain private material."""
 
 import csv
+import logging
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from functools import lru_cache
@@ -15,6 +16,23 @@ import numpy as np
 
 CATALOG = Path(__file__).with_name("questions.psv")
 MODEL = CATALOG.parents[2] / "data" / "bge-small-zh-v1.5"
+
+
+class EncodingError(RuntimeError):
+    pass
+
+
+def encode_local(fn, value):
+    try:
+        return fn(value)
+    except Exception as exc:
+        # Normalize native ONNX, tokenizer and BLAS exceptions at the model boundary.
+        logging.getLogger(__name__).warning(
+            "local encoding failed (%s)", type(exc).__name__
+        )
+        raise EncodingError(
+            "本地向量计算失败，请检查模型文件，或选用关键词查询。"
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -124,35 +142,17 @@ class LatentIndex:
         return unit(self.features(Counter(tokenize(text))) @ self.basis.T)
 
 
-class QuestionBank:
-    def __init__(self, kind="auto"):
-        self.cards = list(cards())
-        docs = [c.document for c in self.cards]
-        if len(set(c.text for c in self.cards)) != len(docs):
-            raise ValueError("Duplicate question")
-        self.terms = [Counter(tokenize(doc)) for doc in docs]
-        self.length = np.asarray([sum(d.values()) for d in self.terms])
-        self.avg = float(self.length.mean())
-        self.df = Counter(t for d in self.terms for t in d)
-        if (
-            kind == "bge"
-            or kind == "auto"
-            and all(find_spec(name) for name in ("onnxruntime", "tokenizers"))
-            and all(
-                (MODEL / file).is_file()
-                for file in ("tokenizer.json", "model_quantized.onnx")
-            )
-        ):
-            self.encoder = BGE()
-            self.vectors = self.encoder.encode(docs)
-        else:
-            self.encoder = LatentIndex(docs)
-            self.vectors = self.encoder.vectors
+class BM25:
+    def __init__(self, terms):
+        self.terms = terms
+        self.length = np.asarray([sum(d.values()) for d in terms])
+        self.avg = max(1.0, float(self.length.mean()))
+        self.df = Counter(t for d in terms for t in d)
 
-    def bm25(self, text):
+    def __call__(self, text):
         terms = {
             word: log(
-                1 + (len(self.cards) - self.df[word] + 0.5) / (self.df[word] + 0.5)
+                1 + (len(self.terms) - self.df[word] + 0.5) / (self.df[word] + 0.5)
             )
             for word in set(tokenize(text))
             if word in self.df
@@ -169,34 +169,79 @@ class QuestionBank:
             )
         return np.array(scores)
 
+
+def fuse(ids, sparse, dense, limit, exclude=()):
+    # Reciprocal rank fusion over bounded lists. Never fuse incomparable raw scores.
+    votes = defaultdict(float)
+    ranks = defaultdict(dict)
+    for label, scores in (("bm25", sparse), ("dense", dense)):
+        if scores is None:
+            continue
+        for pos, i in enumerate(
+            np.argsort(-scores, kind="stable")[: max(30, limit)], 1
+        ):
+            if scores[i] <= 0 or ids[i] in exclude:
+                continue
+            votes[i] += 1 / (20 + pos)
+            ranks[i][label] = pos
+    order = sorted(votes, key=lambda i: (-votes[i], ids[i]))
+    return [(i, ranks[i], round(votes[i], 6)) for i in order[:limit]]
+
+
+class QuestionBank:
+    def __init__(self, kind="auto"):
+        self.cards = list(cards())
+        docs = [c.document for c in self.cards]
+        if len(set(c.text for c in self.cards)) != len(docs):
+            raise ValueError("Duplicate question")
+        self.bm25 = BM25([Counter(tokenize(doc)) for doc in docs])
+        if (
+            kind == "bge"
+            or kind == "auto"
+            and all(find_spec(name) for name in ("onnxruntime", "tokenizers"))
+            and all(
+                (MODEL / file).is_file()
+                for file in ("tokenizer.json", "model_quantized.onnx")
+            )
+        ):
+            try:
+                self.encoder = BGE()
+                self.vectors = encode_local(self.encoder.encode, docs)
+                return
+            except Exception:
+                if kind != "auto":
+                    raise
+                logging.getLogger(__name__).warning(
+                    "BGE unavailable, falling back to LSA"
+                )
+        self.encoder = LatentIndex(docs)
+        self.vectors = self.encoder.vectors
+
     def rank(self, text, mode="hybrid", limit=5, exclude=()):
         query = text.strip()[:1800]
         if not query:
             return []
         sparse = self.bm25(query) if mode != "dense" else None
-        dense = self.vectors @ self.encoder.query(query) if mode != "bm25" else None
-        # Reciprocal rank fusion over bounded lists. Never fuse incomparable raw scores.
-        votes = defaultdict(float)
-        ranks = defaultdict(dict)
-        for label, scores in (("bm25", sparse), ("dense", dense)):
-            if scores is None:
-                continue
-            for pos, i in enumerate(
-                np.argsort(-scores, kind="stable")[: max(30, limit)], 1
-            ):
-                if scores[i] <= 0 or self.cards[i].id in exclude:
-                    continue
-                votes[i] += 1 / (20 + pos)
-                ranks[i][label] = pos
-        order = sorted(votes, key=lambda i: (-votes[i], self.cards[i].id))
+        dense = (
+            self.vectors @ encode_local(self.encoder.query, query)
+            if mode != "bm25"
+            else None
+        )
+        ranked = fuse([c.id for c in self.cards], sparse, dense, limit, exclude)
         return [
-            {**asdict(self.cards[i]), "ranks": ranks[i], "score": round(votes[i], 6)}
-            for i in order[:limit]
+            {**asdict(self.cards[i]), "ranks": ranks, "score": score}
+            for i, ranks, score in ranked
         ]
 
     def search(self, text, limit=5, mode="hybrid"):
         start = perf_counter()
-        results = self.rank(text, mode, limit)
+        try:
+            results = self.rank(text, mode, limit)
+        except EncodingError:
+            if mode != "hybrid":
+                raise
+            mode = "bm25"
+            results = self.rank(text, mode, limit)
         return {
             "total": len(self.cards),
             "areas": len({x.area for x in self.cards}),
@@ -252,6 +297,7 @@ def plan_topics(session, workspace):
     }
     selected = set()
     plan = {}
+    fallback = []
     for topic in session["topics"]:
         parts = [topic["title"]]
         parts.extend(
@@ -264,7 +310,12 @@ def plan_topics(session, workspace):
         )
         if len(parts) < 3:
             parts.append(workspace["job"][:300])
-        options = index.rank(" ".join(parts), limit=10, exclude=selected)
+        query = " ".join(parts)
+        try:
+            options = index.rank(query, limit=10, exclude=selected)
+        except EncodingError:
+            fallback.append(topic["id"])
+            options = index.rank(query, mode="bm25", limit=10, exclude=selected)
         options.sort(key=lambda c: c["id"] in prior)
         choices = []
         for card in options:
@@ -275,4 +326,4 @@ def plan_topics(session, workspace):
             if len(choices) == 3:
                 break
         plan[topic["id"]] = choices
-    return {"encoder": index.encoder.name, "candidates": plan}
+    return {"encoder": index.encoder.name, "candidates": plan, "lexical_only": fallback}

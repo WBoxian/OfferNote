@@ -6,10 +6,12 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .checkpoints import Checkpoints
+from .operations import committing
 
 
 def now() -> str:
@@ -27,7 +29,10 @@ class Conflict(Exception):
 class Store:
     """One JSON aggregate per workspace; revisions prevent lost concurrent writes."""
 
+    lease_seconds = 60
+
     def __init__(self, path: str):
+        self.lease = ContextVar("session_lease", default=None)
         self.path = path
         self.snapshots = Checkpoints(path)
         self.writes = threading.RLock()
@@ -42,6 +47,12 @@ class Store:
             )
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS sources (
+                  wid TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                  id TEXT NOT NULL, name TEXT NOT NULL, encoder TEXT NOT NULL,
+                  parents INTEGER NOT NULL, children INTEGER NOT NULL,
+                  body TEXT NOT NULL, vectors BLOB, PRIMARY KEY(wid,id), UNIQUE(wid,name)
+                );
                 CREATE TABLE IF NOT EXISTS leases (
                   session TEXT PRIMARY KEY, owner TEXT NOT NULL, expires REAL NOT NULL
                 );
@@ -55,7 +66,7 @@ class Store:
             conn.execute("DELETE FROM leases WHERE expires<=?", (time.time(),))
             if not conn.execute(
                 "INSERT OR IGNORE INTO leases VALUES (?,?,?)",
-                (session_id, owner, time.time() + 900),
+                (session_id, owner, time.time() + self.lease_seconds),
             ).rowcount:
                 raise Conflict("正在处理本场面试的请求，请等待当前轮次结束。")
             row = conn.execute(
@@ -67,18 +78,49 @@ class Store:
                 or (expected is not None and expected != item["revision"])
             ):
                 raise Conflict("工作区已变化，请刷新后重试。")
+        done, lost = threading.Event(), threading.Event()
+
+        def renew():
+            while not done.wait(self.lease_seconds / 3):
+                try:
+                    if self.renew(session_id, owner):
+                        continue
+                except sqlite3.Error:
+                    pass
+                lost.set()
+                return
+
+        worker = threading.Thread(target=renew, name="offernote-lease", daemon=True)
+        token = self.lease.set((session_id, owner, lost))
+        worker.start()
         try:
-            yield
+            yield owner
         finally:
+            self.lease.reset(token)
+            done.set()
+            worker.join(timeout=11)
             with self.connect() as conn:
                 conn.execute(
                     "DELETE FROM leases WHERE session=? AND owner=?",
                     (session_id, owner),
                 )
 
+    def renew(self, session_id, owner):
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = time.time()
+            return (
+                conn.execute(
+                    "UPDATE leases SET expires=? WHERE session=? AND owner=? AND expires>?",
+                    (current + self.lease_seconds, session_id, owner, current),
+                ).rowcount
+                == 1
+            )
+
     @contextmanager
     def connect(self):
         conn = sqlite3.connect(self.path, timeout=10)
+        conn.execute("PRAGMA foreign_keys=ON")
         conn.row_factory = sqlite3.Row
         try:
             with conn:
@@ -200,7 +242,20 @@ class Store:
     def save(self, item: dict, expected_revision: int) -> dict:
         item = {**item, "revision": expected_revision + 1, "updated_at": now()}
         with self.writes:
-            with self.connect() as conn:
+            with committing(), self.connect() as conn:
+                if lease := self.lease.get():
+                    conn.execute("BEGIN IMMEDIATE")
+                    session_id, owner, lost = lease
+                    if (
+                        lost.is_set()
+                        or not conn.execute(
+                            "SELECT 1 FROM leases WHERE session=? AND owner=? AND expires>?",
+                            (session_id, owner, time.time()),
+                        ).fetchone()
+                    ):
+                        raise Conflict(
+                            "任务租约已失效，未提交本次结果。请刷新后确认最新进度。"
+                        )
                 cursor = conn.execute(
                     "UPDATE workspaces SET revision=?,data=? WHERE id=? AND revision=?",
                     (
