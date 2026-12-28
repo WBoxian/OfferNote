@@ -198,3 +198,50 @@ def test_comparison_uses_only_shared_prefixes_and_keeps_rejected_actions():
     assert counts["by_response"]["stop"]["agent_only"] == 2
     assert counts["by_response"]["more"]["fixed_only"] == 1
     assert matched_paths([rows[-1]])["agent_pct"] is None
+
+
+def test_complete_luna_study_reconciles_costs_paths_and_committed_evidence():
+    from score import read, score
+    from study import report
+    from trace_audit import load_rows
+
+    folder = BENCH / MODEL
+    measured = score(folder)
+    assert measured == json.loads((folder / "live-results.json").read_text("utf8"))
+    assert measured["prompt_version"] == ARMS[0]
+    runs = read(folder / "e2e.jsonl")
+    branches = read(folder / "branch.jsonl")
+    assert len(runs) == 100 and len(branches) == 40
+    flow = measured["end_to_end"]
+    assert flow["sessions"] == flow["completed"] + sum(
+        len(rows) for rows in measured["audit"]["failures"].values()
+    )
+    for row in runs:
+        assert row["answered"] == row["replays"]
+        if row["complete"]:
+            assert row["status"] == "completed" and row["dimensions"] == 6
+            assert row["references"] == row["answered"] >= 2
+    evidence = measured["decisions"]
+    assert evidence["exported"] == evidence["handler_matches_sdk"] == flow["completed"]
+    assert evidence["questions"] == sum(r["answered"] for r in runs if r["complete"])
+    assert evidence["matched_quotes"] == evidence["quotes"] > 0
+    assert evidence["with_support"] == evidence["rated"] > 0
+    targets = measured["audit"]["tool_targets"]
+    assert targets["committed"] == targets["on_target"] + targets["off_target"]
+    assert targets["committed"] + targets["unverified"] == flow["raw_calls"]
+    assert (
+        0
+        <= flow["material_on_target"]
+        <= (flow["material_arguments"] - targets["unverified_material"])
+    )
+
+    saved = json.loads((folder / "study.json").read_text("utf8"))
+    pairs = load_rows(folder / "paired.jsonl")
+    assert report(folder, pairs, saved["ledger_groups"]) == saved
+    matched = saved["matched_paths"]
+    assert matched["planned"] == measured["branch"]["planned_paths"] == 80
+    assert matched["matched"] + matched["excluded"] == matched["planned"]
+    assert matched["agent_hits"] == measured["branch"]["hits"]
+    assert saved["recovery"]["eligible"] == len(failures(runs))
+    assert sum(saved["recovery"]["outcome"].values()) == len(failures(runs))
+    assert saved["settled_usd"] <= saved["including_open_reservations_usd"] <= 0.94

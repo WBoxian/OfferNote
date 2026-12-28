@@ -1,0 +1,456 @@
+{
+  "model": "gpt-6-luna",
+  "branch": {
+    "groups": 40,
+    "planned_paths": 80,
+    "hits": 66,
+    "path_pct": 82.5,
+    "baseline_pct": 50.0,
+    "counts": {
+      "both": 27,
+      "errors": 7,
+      "valid_steps": 146,
+      "selected_card": 109,
+      "valid_with_tools": 146,
+      "verified_assessments": 113,
+      "stop_paths": 36,
+      "explicit": 32,
+      "baseline_hits": 40,
+      "baseline_cases": 80,
+      "more_paths": 30,
+      "indirect": 34
+    },
+    "tool_checks": {
+      "all_calls": 289,
+      "all_executed": 286,
+      "all_valid": 273,
+      "agent_calls": 169,
+      "agent_executed": 166,
+      "agent_valid": 153,
+      "covered": 159,
+      "runtime_calls": 120,
+      "runtime_executed": 120,
+      "runtime_valid": 120
+    },
+    "all_stages": {
+      "count": 160,
+      "mean_ms": 16531.01,
+      "p50_ms": 5988,
+      "p95_ms": 51767,
+      "requests": 449,
+      "input": 870358,
+      "cached": 566555,
+      "written": 250918,
+      "output": 85174,
+      "mean_tokens": 5972.07,
+      "usd": 0.0849058,
+      "mean_usd": 0.0005307
+    },
+    "answer_turns": {
+      "count": 120,
+      "mean_ms": 17204.04,
+      "p50_ms": 8199,
+      "p95_ms": 51549,
+      "requests": 367,
+      "input": 691185,
+      "cached": 486893,
+      "written": 151725,
+      "output": 74141,
+      "mean_tokens": 6377.72,
+      "usd": 0.066161755,
+      "mean_usd": 0.0005513
+    },
+    "comparison": {
+      "attempts": 20,
+      "paired": 20,
+      "serial": {
+        "count": 20,
+        "mean_ms": 24315.2,
+        "p50_ms": 22146,
+        "p95_ms": 70831,
+        "requests": 63,
+        "input": 115823,
+        "cached": 83500,
+        "written": 23669,
+        "output": 12002,
+        "mean_tokens": 6391.25,
+        "usd": 0.010660025,
+        "mean_usd": 0.000533
+      },
+      "parallel": {
+        "count": 20,
+        "mean_ms": 12360.9,
+        "p50_ms": 5070,
+        "p95_ms": 21001,
+        "requests": 61,
+        "input": 108972,
+        "cached": 78110,
+        "written": 22286,
+        "output": 11609,
+        "mean_tokens": 6029.05,
+        "usd": 0.01022895,
+        "mean_usd": 0.0005114
+      },
+      "faster": 15,
+      "mean_reduction_pct": 49.164,
+      "paired_bootstrap_95pct": [
+        13.99,
+        70.73
+      ]
+    }
+  },
+  "end_to_end": {
+    "sessions": 100,
+    "completed": 76,
+    "completed_pct": 76.0,
+    "answered": 405,
+    "references": 342,
+    "full_length": 76,
+    "boundary_probes": 79,
+    "boundary_exits": 70,
+    "actions_recorded": 366,
+    "budget_exits": 61,
+    "replays": 405,
+    "verified_turns": 362,
+    "fully_weighted": 40,
+    "raw_calls": 487,
+    "material_arguments": 455,
+    "material_on_target": 417,
+    "material_target_pct": 91.648,
+    "schema_ok": 487,
+    "in_session": 470,
+    "on_target": 448,
+    "on_target_pct": 91.992,
+    "agent_invocations": 487,
+    "agent_success": 486,
+    "execution_pct": 99.795,
+    "repairs": 10,
+    "judge_rechecks": 14,
+    "reports_with_warnings": 16,
+    "model_requests": 1696,
+    "all_sessions": {
+      "count": 100,
+      "mean_ms": 120979.4,
+      "p50_ms": 118488,
+      "p95_ms": 216420,
+      "requests": 1683,
+      "input": 3177241,
+      "cached": 1759115,
+      "written": 1037086,
+      "output": 739427,
+      "mean_tokens": 39166.68,
+      "usd": 0.5550444,
+      "mean_usd": 0.0055504
+    },
+    "completed_sessions": {
+      "count": 76,
+      "mean_ms": 131224.86,
+      "p50_ms": 124322,
+      "p95_ms": 216420,
+      "requests": 1366,
+      "input": 2545819,
+      "cached": 1393395,
+      "written": 830350,
+      "output": 642772,
+      "mean_tokens": 41955.14,
+      "usd": 0.4713211,
+      "mean_usd": 0.0062016
+    }
+  },
+  "three_turn_budget": {
+    "sessions": 20,
+    "completed": 19,
+    "completed_pct": 95.0,
+    "answered": 58,
+    "references": 57,
+    "full_length": 19,
+    "boundary_probes": 0,
+    "boundary_exits": 0,
+    "actions_recorded": 0,
+    "budget_exits": 0,
+    "replays": 58,
+    "verified_turns": 57,
+    "fully_weighted": 12,
+    "raw_calls": 64,
+    "material_arguments": 61,
+    "material_on_target": 56,
+    "material_target_pct": 91.803,
+    "schema_ok": 64,
+    "in_session": 63,
+    "on_target": 59,
+    "on_target_pct": 92.188,
+    "agent_invocations": 64,
+    "agent_success": 64,
+    "execution_pct": 100.0,
+    "repairs": 0,
+    "judge_rechecks": 7,
+    "reports_with_warnings": 7,
+    "model_requests": 246,
+    "all_sessions": {
+      "count": 20,
+      "mean_ms": 130317.5,
+      "p50_ms": 115442,
+      "p95_ms": 216583,
+      "requests": 246,
+      "input": 437537,
+      "cached": 234805,
+      "written": 143375,
+      "output": 130120,
+      "mean_tokens": 28382.85,
+      "usd": 0.091265625,
+      "mean_usd": 0.0045633
+    },
+    "completed_sessions": {
+      "count": 19,
+      "mean_ms": 133721.79,
+      "p50_ms": 136786,
+      "p95_ms": 234338,
+      "requests": 237,
+      "input": 421270,
+      "cached": 225088,
+      "written": 138604,
+      "output": 127987,
+      "mean_tokens": 28908.26,
+      "usd": 0.08932768,
+      "mean_usd": 0.0047015
+    }
+  },
+  "five_turn_budget": {
+    "sessions": 80,
+    "completed": 57,
+    "completed_pct": 71.25,
+    "answered": 347,
+    "references": 285,
+    "full_length": 57,
+    "boundary_probes": 79,
+    "boundary_exits": 70,
+    "actions_recorded": 366,
+    "budget_exits": 61,
+    "replays": 347,
+    "verified_turns": 305,
+    "fully_weighted": 28,
+    "raw_calls": 423,
+    "material_arguments": 394,
+    "material_on_target": 361,
+    "material_target_pct": 91.624,
+    "schema_ok": 423,
+    "in_session": 407,
+    "on_target": 389,
+    "on_target_pct": 91.962,
+    "agent_invocations": 423,
+    "agent_success": 422,
+    "execution_pct": 99.764,
+    "repairs": 10,
+    "judge_rechecks": 7,
+    "reports_with_warnings": 9,
+    "model_requests": 1450,
+    "all_sessions": {
+      "count": 80,
+      "mean_ms": 118644.88,
+      "p50_ms": 118488,
+      "p95_ms": 208340,
+      "requests": 1437,
+      "input": 2739704,
+      "cached": 1524310,
+      "written": 893711,
+      "output": 609307,
+      "mean_tokens": 41862.64,
+      "usd": 0.463778775,
+      "mean_usd": 0.0057972
+    },
+    "completed_sessions": {
+      "count": 57,
+      "mean_ms": 130392.54,
+      "p50_ms": 124322,
+      "p95_ms": 208340,
+      "requests": 1129,
+      "input": 2124549,
+      "cached": 1168307,
+      "written": 691746,
+      "output": 514785,
+      "mean_tokens": 46304.11,
+      "usd": 0.38199342,
+      "mean_usd": 0.0067016
+    }
+  },
+  "total": {
+    "requests": 2195,
+    "input": 4163422,
+    "cached": 2409170,
+    "output": 836603,
+    "usd": 0.650610225,
+    "written": 1311673
+  },
+  "prompt_version": "interview-v3.2",
+  "retrieval": {
+    "queries": 120,
+    "labels": 240,
+    "bm25": {
+      "hits3": 193,
+      "recall3": 0.804167,
+      "hits5": 211,
+      "recall5": 0.879167,
+      "mrr10": 0.900972
+    },
+    "dense": {
+      "hits3": 176,
+      "recall3": 0.733333,
+      "hits5": 189,
+      "recall5": 0.7875,
+      "mrr10": 0.796478
+    },
+    "hybrid": {
+      "hits3": 202,
+      "recall3": 0.841667,
+      "hits5": 215,
+      "recall5": 0.895833,
+      "mrr10": 0.910714
+    },
+    "recall3_delta_pp": 10.833,
+    "paired_recall3": {
+      "groups": 30,
+      "dense": {
+        "more": 25,
+        "same": 90,
+        "fewer": 5,
+        "delta_pp": 10.833,
+        "group_bootstrap_95pct_pp": [
+          5.833,
+          16.25
+        ]
+      },
+      "bm25": {
+        "more": 13,
+        "same": 101,
+        "fewer": 6,
+        "delta_pp": 3.75,
+        "group_bootstrap_95pct_pp": [
+          0.0,
+          7.917
+        ]
+      }
+    }
+  },
+  "historical_coverage": {
+    "steps": 80,
+    "same_opening_topic": 19,
+    "original": {
+      "open": 20,
+      "covered": 41,
+      "covered_and_correct": 41,
+      "follow": 16,
+      "stop": 0,
+      "more": 5
+    },
+    "current": {
+      "open": 20,
+      "covered": 79,
+      "covered_and_correct": 72,
+      "follow": 20,
+      "stop": 19,
+      "more": 20
+    }
+  },
+  "decisions": {
+    "exported": 76,
+    "completed": 76,
+    "scored_dimensions": 416,
+    "scored_topics": 165,
+    "topics": 165,
+    "rated": 1117,
+    "with_support": 1117,
+    "quotes": 1749,
+    "matched_quotes": 1749,
+    "topic_entries": 165,
+    "entries_with_card": 50,
+    "questions": 342,
+    "with_card": 94,
+    "followups": 177,
+    "tool_steps": 342,
+    "covered": 342,
+    "handler_matches_sdk": 76
+  },
+  "audit": {
+    "failures": {
+      "502 answers": [
+        7,
+        22,
+        26,
+        28,
+        30,
+        31,
+        32,
+        42,
+        49,
+        51,
+        58,
+        69,
+        71,
+        72,
+        73,
+        83,
+        89,
+        93,
+        95,
+        98
+      ],
+      "missing_references": [
+        33,
+        43,
+        45,
+        84
+      ]
+    },
+    "stage_errors": {
+      "judge": 2,
+      "reference_answers": 4,
+      "interview": 5,
+      "turn_review": 4
+    },
+    "tool_targets": {
+      "committed": 470,
+      "on_target": 448,
+      "unverified": 17,
+      "off_target": 22,
+      "unverified_material": 16
+    },
+    "timings": {
+      "analysis": {
+        "n": 100,
+        "mean_ms": 12444.41,
+        "p50_ms": 5704,
+        "p95_ms": 37711
+      },
+      "committed_decision_and_review": {
+        "n": 325,
+        "mean_ms": 15093.09,
+        "p50_ms": 6244,
+        "p95_ms": 51048
+      },
+      "interview": {
+        "n": 445,
+        "mean_ms": 10934.59,
+        "p50_ms": 4934,
+        "p95_ms": 36791
+      },
+      "judge": {
+        "n": 94,
+        "mean_ms": 21194.21,
+        "p50_ms": 12816,
+        "p95_ms": 61437
+      },
+      "reference_answers": {
+        "n": 138,
+        "mean_ms": 13361.38,
+        "p50_ms": 9503,
+        "p95_ms": 40605
+      },
+      "turn_review": {
+        "n": 425,
+        "mean_ms": 9476.15,
+        "p50_ms": 2664,
+        "p95_ms": 34907
+      }
+    }
+  }
+}

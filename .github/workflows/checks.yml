@@ -40,7 +40,8 @@ jobs:
       - run: python scripts/check_browser.py
       - run: python scripts/verify_live_adapter.py
       - run: python main.py --demo
-      - run: python benchmarks/score.py
+      - run: python -S benchmarks/score.py
+      - run: python -S benchmarks/study.py
       - name: Run four-language submissions with no network
         run: |
           docker build -t offernote-judge:1 judge

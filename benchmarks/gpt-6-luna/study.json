@@ -1,0 +1,167 @@
+{
+  "model": "gpt-6-luna",
+  "tokens_order": [
+    "input_total",
+    "cached_input",
+    "output",
+    "cache_write"
+  ],
+  "ledger_groups": {
+    "branch": {
+      "settled": 39,
+      "tokens": [
+        73158,
+        52028,
+        7017,
+        16379
+      ],
+      "pending": 1,
+      "reserved_nusd": 2558375
+    },
+    "interview-v3.1/branch": {
+      "settled": 518,
+      "tokens": [
+        1016641,
+        740549,
+        98265,
+        214819
+      ],
+      "pending": 3,
+      "reserved_nusd": 7048250
+    },
+    "interview-v3.1/e2e": {
+      "settled": 12,
+      "tokens": [
+        19577,
+        9557,
+        5541,
+        6987
+      ],
+      "pending": 0,
+      "reserved_nusd": 0
+    },
+    "interview-v3.2/branch": {
+      "settled": 512,
+      "tokens": [
+        986181,
+        650055,
+        97176,
+        274587
+      ],
+      "pending": 0,
+      "reserved_nusd": 0
+    },
+    "interview-v3.2/e2e": {
+      "settled": 1683,
+      "tokens": [
+        3177241,
+        1759115,
+        739427,
+        1037086
+      ],
+      "pending": 7,
+      "reserved_nusd": 28020875
+    },
+    "interview-v3.2/recovery": {
+      "settled": 43,
+      "tokens": [
+        126213,
+        60949,
+        13526,
+        64919
+      ],
+      "pending": 0,
+      "reserved_nusd": 0
+    },
+    "interview-v3.3/recovery": {
+      "settled": 46,
+      "tokens": [
+        107414,
+        52791,
+        11173,
+        54125
+      ],
+      "pending": 0,
+      "reserved_nusd": 0
+    }
+  },
+  "settled_usd": 0.77917359,
+  "reserved_usd": 0.0376275,
+  "including_open_reservations_usd": 0.81680109,
+  "matched_paths": {
+    "planned": 80,
+    "matched": 80,
+    "excluded": 0,
+    "agent_hits": 66,
+    "fixed_hits": 40,
+    "agent_pct": 82.5,
+    "fixed_pct": 50.0,
+    "delta_pp": 32.5,
+    "by_response": {
+      "stop": {
+        "attempts": 40,
+        "agent": 36,
+        "fixed": 0,
+        "agent_only": 36,
+        "fixed_only": 0
+      },
+      "more": {
+        "attempts": 40,
+        "agent": 30,
+        "fixed": 40,
+        "agent_only": 0,
+        "fixed_only": 10
+      }
+    }
+  },
+  "recovery": {
+    "eligible": 20,
+    "outcome": {
+      "both": 18,
+      "only_prior": 0,
+      "only_new": 2,
+      "neither": 0,
+      "unpaired": 0
+    },
+    "paired": {
+      "interview-v3.2": {
+        "accepted": 18,
+        "repairs": 0,
+        "repaired_and_accepted": 0,
+        "rejection_codes": {},
+        "count": 20,
+        "mean_ms": 12447.25,
+        "p50_ms": 5274,
+        "p95_ms": 37666,
+        "requests": 43,
+        "input": 126213,
+        "cached": 60949,
+        "written": 64919,
+        "output": 13526,
+        "mean_tokens": 6986.95,
+        "usd": 0.015521865,
+        "mean_usd": 0.0007761
+      },
+      "interview-v3.3": {
+        "accepted": 20,
+        "repairs": 1,
+        "repaired_and_accepted": 1,
+        "rejection_codes": {
+          "json_invalid": 1
+        },
+        "count": 20,
+        "mean_ms": 17977.05,
+        "p50_ms": 8511,
+        "p95_ms": 56774,
+        "requests": 46,
+        "input": 107414,
+        "cached": 52791,
+        "written": 54125,
+        "output": 11173,
+        "mean_tokens": 5929.35,
+        "usd": 0.012929835,
+        "mean_usd": 0.0006465
+      }
+    }
+  }
+}
