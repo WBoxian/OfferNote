@@ -62,36 +62,47 @@ def demo_judgement(session):
     }
 
 
-def reference_answers(engine, session):
-    if session["mode"] == "demo":
-        return []
-    answers = []
-    for offset in range(0, len(session["turns"]), 4):
-        turns = session["turns"][offset : offset + 4]
-        result = engine.call(
-            session["workspace_id"],
-            "live",
-            "reference_answers",
-            {
-                "role": session["snapshot"]["role"],
-                "turns": [
-                    {
-                        "turn_id": t["id"],
-                        "question": t["question"]["text"],
-                        "answer": t["answer"],
-                    }
-                    for t in turns
-                ],
-            },
-            ReferenceAnswersOutput,
-            lambda: {},
-        )
-        if len(result["answers"]) != len(turns) or {
-            a["turn_id"] for a in result["answers"]
-        } != {t["id"] for t in turns}:
-            raise ModelError("参考答案未覆盖对应题目，请重新生成。")
-        answers.extend(result["answers"])
+def reference_batch(engine, session, turns):
+    result = engine.call(
+        session["workspace_id"],
+        "live",
+        "reference_answers",
+        {
+            "role": session["snapshot"]["role"],
+            "turns": [
+                {
+                    "turn_id": t["id"],
+                    "question": t["question"]["text"],
+                    "answer": t["answer"],
+                }
+                for t in turns
+            ],
+        },
+        ReferenceAnswersOutput,
+        lambda: {},
+    )
+    answers = {a["turn_id"]: a for a in result["answers"]}
+    if len(result["answers"]) != len(turns) or answers.keys() != {
+        t["id"] for t in turns
+    }:
+        raise ModelError("参考答案未覆盖对应题目，请重新生成。")
     return answers
+
+
+def reference_answers(engine, session):
+    """Reuse previously verified batches and never accept a partial or misbound batch."""
+    report = session.get("report") or {}
+    turns = session["turns"]
+    answers = {a["turn_id"]: a for a in (report.get("reference_answers") or [])}
+    pending = [t for t in turns if t["id"] not in answers]
+    error = None
+    if session["mode"] == "live":
+        try:
+            for i in range(0, len(pending), 4):
+                answers.update(reference_batch(engine, session, pending[i : i + 4]))
+        except ModelError as exc:
+            error = str(exc)
+    return [answers[t["id"]] for t in turns if t["id"] in answers], error
 
 
 def invalid_judge_evidence(raw, session):
@@ -239,12 +250,9 @@ def judge(engine, session):
     ]
     if session["mode"] == "demo":
         weak = [t["title"] for t in visited]
-    references, reference_error = [], None
-    try:
-        references = reference_answers(engine, session)
-    except ModelError as exc:
-        reference_error = str(exc)
-        warnings.append("评分已完成，参考答案生成失败，可在复盘页单独重试。")
+    references, reference_error = reference_answers(engine, session)
+    if reference_error:
+        warnings.append("评分已完成，参考答案尚未齐全，可在复盘页单独补齐。")
     return {
         **raw,
         "evidence_repaired": evidence_repaired,

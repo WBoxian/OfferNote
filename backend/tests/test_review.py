@@ -129,3 +129,57 @@ def test_judge_does_not_receive_interviewer_progress_or_decisions(client, monkey
     assert all(set(topic) == {"id", "title"} for topic in captured["topics"])
     assert all("feedback" not in turn for turn in captured["turns"])
     assert all("id" not in turn["question"] for turn in captured["turns"])
+
+
+@pytest.mark.parametrize("fault", ["network", "wrong_id"])
+def test_reference_retry_only_generates_the_missing_batch(client, monkeypatch, fault):
+    from app.review import judge
+
+    w, s = completed(client, 5)
+    assert len(s["turns"]) == 5
+    path = f"/api/workspaces/{w['id']}/sessions/{s['id']}/reference-answers"
+    assert client.post(path).status_code == 409
+    s.update(mode="live", report=None)
+    batches = []
+
+    def generate(stage, context, schema):
+        if stage == "judge":
+            return valid_judge(s)
+        ids = [t["turn_id"] for t in context["turns"]]
+        batches.append(ids)
+        if len(batches) == 2:
+            if fault == "network":
+                raise ModelError("模拟服务商中断")
+            ids = [batches[0][0]]
+        return {
+            "answers": [
+                {
+                    "turn_id": tid,
+                    "answer": "用端到端重放验证异常分支，并交代约束和未验证的场景。",
+                    "key_points": ["对照与边界"],
+                }
+                for tid in reversed(ids)
+            ]
+        }
+
+    engine = client.app.state.engine
+    monkeypatch.setattr(engine, "live", generate)
+    report = s["report"] = judge(engine, s)
+    assert report["total_score"] == 75 and report["reference_answers_error"]
+    kept = report["reference_answers"]
+    assert [a["turn_id"] for a in kept] == batches[0]
+    store = client.app.state.store
+    item = store.get(w["id"])
+    item["sessions"][-1] = s
+    store.save(item, item["revision"])
+    repaired = client.post(path)
+    assert repaired.is_success
+    latest = repaired.json()["sessions"][-1]["report"]
+    assert latest["reference_answers"][:4] == kept
+    assert (
+        len(latest["reference_answers"]) == 5 and not latest["reference_answers_error"]
+    )
+    assert not any(w.startswith("评分已完成，参考答案") for w in latest["warnings"])
+    assert client.post(path).json()["revision"] == repaired.json()["revision"]
+    assert batches[2] == batches[1] == [s["turns"][4]["id"]]
+    assert list(map(len, batches)) == [4, 1, 1]

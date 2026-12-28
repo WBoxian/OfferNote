@@ -361,20 +361,27 @@ def create_app(database: str | None = None, env_path: Path | None = None) -> Fas
         if (
             session["status"] != "completed"
             or not session.get("report")
+            or session["mode"] != "live"
             or session.get("workflow_version") != 2
         ):
-            raise HTTPException(409, "完成 Agent 面试后才能生成参考答案。")
-        answers = reference_answers(engine, session)
-        # 模型执行期间可能有其他工作区更新，重新读取后仅更新参考答案。
-        current = store.get(workspace_id)
-        stored = get_session(current, session_id)
-        stored["report"].update(reference_answers=answers, reference_answers_error=None)
-        stored["report"]["warnings"] = [
-            w
-            for w in stored["report"].get("warnings", [])
-            if not w.startswith("评分已完成，参考答案")
-        ]
-        return store.save(current, current["revision"])
+            raise HTTPException(409, "完成真实模型面试后才能生成参考答案。")
+        with store.reserve(item, "report-" + session_id):
+            answers, error = reference_answers(engine, session)
+            if answers == (session["report"].get("reference_answers") or []):
+                if error:
+                    raise ModelError(error)
+                if not session["report"].get("reference_answers_error"):
+                    return item
+            current = store.get(workspace_id)
+            report = get_session(current, session_id)["report"]
+            report.update(reference_answers=answers, reference_answers_error=error)
+            if not error:
+                report["warnings"] = [
+                    w
+                    for w in report.get("warnings", [])
+                    if not w.startswith("评分已完成，参考答案")
+                ]
+            return store.save(current, current["revision"])
 
     @app.get("/api/workspaces/{workspace_id}/events")
     def events(workspace_id: str, model_only: bool = False):

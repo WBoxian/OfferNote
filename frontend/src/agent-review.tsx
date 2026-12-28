@@ -200,6 +200,7 @@ export function AgentReview() {
   const poll = useReportPoll(s)
   if (!w) return null
   const r = s?.report
+  const missing = (s?.turns.length || 0) - (r?.reference_answers?.length || 0)
   return (
     <>
       <PageHeading title="面试复盘" description="对照原始回答，记下需要补充的细节。">
@@ -261,7 +262,7 @@ export function AgentReview() {
           <div className="folio-columns review-spread" key={s.id}>
             <section className="reader">
               <h2>逐题回顾</h2>
-              {s.mode === 'live' && (!r.reference_answers?.length || r.reference_answers_error) && (
+              {s.mode === 'live' && missing > 0 && (
                 <div className="reference-retry">
                   <p className="muted">
                     {r.reference_answers_error || '这份历史报告尚未生成参考答案。'}
@@ -281,7 +282,7 @@ export function AgentReview() {
                       )
                     }
                   >
-                    生成参考答案
+                    {r.reference_answers?.length ? `补齐剩余 ${missing} 题` : '生成参考答案'}
                   </Button>
                 </div>
               )}
