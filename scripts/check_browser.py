@@ -75,6 +75,9 @@ def open_practice(page, url, *, check_startup=False):
         page.get_by_label("准备笔记").fill("prep-local-only")
         page.get_by_role("button", name="模型与设置", exact=True).click()
         expect(page.get_by_label("模型 ID", exact=True)).to_have_value("gpt-6-luna")
+        expect(
+            page.get_by_text("LangChain / LangGraph · ReAct", exact=False)
+        ).to_be_visible()
         page.get_by_role("button", name="准备概览", exact=True).click()
         expect(page.get_by_label("准备笔记")).to_have_value("prep-local-only")
     else:

@@ -226,6 +226,7 @@ export interface InterviewTopic {
 }
 export interface DecisionTrace {
   loop?: {
+    nodes?: ('reason' | 'act' | 'validate' | 'repair')[]
     model_ms: number[]
     tool_rounds: number
     compressed: number

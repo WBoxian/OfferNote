@@ -122,7 +122,7 @@ def main():
         OFFERNOTE_REDIS_URL="",
         OFFERNOTE_DB=str(RUN_FOLDER / "isolated.sqlite3"),
     )
-    import hello_agents  # noqa: F401
+    from app import agent_loop  # noqa: F401
 
     meter = Meter(FOLDER / "billing.jsonl", opt.limit_usd)
     meter.install()

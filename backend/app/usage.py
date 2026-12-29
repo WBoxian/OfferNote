@@ -39,12 +39,12 @@ def replace_usage(state, sample, previous=None):
     )
 
 
-def instrument(llm):
-    create = llm._client.chat.completions.create
+def instrument(client):
+    create = client.chat.completions.create
     state = CURRENT_CALL.get()
     if state is not None:
-        state["clients"].append(llm._client)
-    attach(llm._client)
+        state["clients"].append(client)
+    attach(client)
 
     def tracked(**kwargs):
         check()
@@ -73,8 +73,8 @@ def instrument(llm):
             )
         return response
 
-    llm._client.chat.completions.create = tracked
-    return llm
+    client.chat.completions.create = tracked
+    return client
 
 
 def begin_call(config):

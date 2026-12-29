@@ -1,8 +1,9 @@
 -r requirements.txt
-hello-agents==0.2.9
+langchain==1.7.1
+langchain-core==1.9.8
+langgraph==1.3.6
+langsmith==0.18.3
 openai==1.109.1
 filelock>=3.18,<5
 onnxruntime>=1.21,<2
 tokenizers>=0.21,<0.23
-# 0.2.9 的顶层导入会间接引用评测数据集加载器，需要显式补足此依赖。
-huggingface-hub==0.36.2

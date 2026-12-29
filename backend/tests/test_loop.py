@@ -2,7 +2,8 @@ from types import SimpleNamespace as Obj
 import json
 import pytest
 from pydantic import BaseModel
-from app.agent_loop import Loop, specifications
+from app.agent_loop import Task
+from app.chat_model import OfferChat
 from app.agent_tools import InterviewTools
 from app.context_window import compress
 from app import context_window
@@ -50,25 +51,25 @@ def scenario():
     engine = Engine(None)
     tools = InterviewTools(engine, session)
     queue = []
-    tool_modes = []
+    requests = []
 
     def create(**kwargs):
-        tool_modes.append(kwargs["tool_choice"])
+        requests.append(kwargs)
         return queue.pop(0)
 
     client = Obj(chat=Obj(completions=Obj(create=create)))
     tool_id = "older"
     tools.recall[tool_id] = {"turn_id": tool_id, "answer": "旧原文"}
-    loop = Loop(client, "严格检查", tools, specifications(session, [tool_id]))
+    loop = Task(OfferChat(model="test", client=client), "严格检查", Reply, tools)
     state, token = begin_call({"MODEL": "test", "MAX_TOKENS": "240"})
     try:
-        yield loop, queue, tool_modes
+        yield loop, queue, requests
     finally:
         end_call(state, token)
 
 
 def test_loop_repair_and_native_calls_keep_context(scenario):
-    loop, queue, modes = scenario
+    loop, queue, requests = scenario
     queue.extend(
         [
             reply(call("read_material_evidence", '{"topic_id":"bad"}')),
@@ -80,15 +81,140 @@ def test_loop_repair_and_native_calls_keep_context(scenario):
             reply(body='{"selected":"t"}'),
         ]
     )
-    out = Engine(None).structured_run(loop, {"goal": "ask one"}, Reply)
-    assert out["selected"] == "t"
-    assert modes == ["auto", "auto", "none", "none"]
-    assert [r["status"] for r in loop.tools.events] == ["error", "success", "success"]
-    assert json.loads(loop.messages[1]["content"])["goal"] == "ask one"
+    out = loop.run({"goal": "ask one"})
+    assert out["result"]["selected"] == "t"
+    assert out["nodes"] == [
+        "reason",
+        "act",
+        "reason",
+        "act",
+        "reason",
+        "validate",
+        "repair",
+        "reason",
+        "validate",
+    ]
+    assert out["tool_rounds"] == 2
+    assert len(out["model_ms"]) == 4 and "messages" not in out
+    assert [r["tool_choice"] for r in requests] == ["auto", "auto", "none", "none"]
+    assert [r["status"] for r in loop.reads.events] == ["error", "success", "success"]
+    assert json.loads(requests[-1]["messages"][1]["content"])["goal"] == "ask one"
     assert "旧原文" in next(
-        m["content"] for m in loop.messages if m.get("tool_call_id") == "history"
+        m["content"]
+        for m in requests[-1]["messages"]
+        if m.get("tool_call_id") == "history"
     )
-    assert "旧原文" not in str(loop.tools.events)
+    assert "旧原文" not in str(loop.reads.events)
+    specs = {
+        s["function"]["name"]: s["function"]["parameters"] for s in requests[0]["tools"]
+    }
+    assert specs["read_material_evidence"]["properties"]["topic_id"]["enum"] == ["t"]
+    assert specs["read_turn"]["properties"]["turn_id"]["enum"] == ["older"]
+    assert all(not schema["additionalProperties"] for schema in specs.values())
+    assert "read_topic_history" not in specs
+
+
+def test_malformed_and_valid_calls_return_observations_in_wire_order(scenario):
+    loop, queue, requests = scenario
+    queue.extend(
+        [
+            reply(
+                call("read_scoring_rubric", "[]", "err"),
+                call("read_scoring_rubric", "{}", "ok"),
+            ),
+            reply(body='{"selected":"t"}'),
+        ]
+    )
+    loop.run({})
+    bad, good = requests[-1]["messages"][-2:]
+    assert bad["tool_call_id"] == "err" and "error" in json.loads(bad["content"])
+    assert (
+        good["tool_call_id"] == "ok"
+        and json.loads(good["content"]) == loop.reads.session["rubric"]
+    )
+
+
+@pytest.mark.parametrize("key", [None, "", "  ", "used"])
+def test_missing_or_reused_call_id_prevents_the_entire_next_batch(scenario, key):
+    loop, queue, _ = scenario
+    queue.extend(
+        [
+            reply(call("read_scoring_rubric", "{}", "used")),
+            reply(
+                call("read_scoring_rubric", "{}", "fresh"),
+                call("read_scoring_rubric", "{}", key),
+            ),
+        ]
+    )
+    with pytest.raises(ModelError, match="编号缺失或重复"):
+        loop.run({})
+    assert len(loop.reads.events) == 1
+
+
+def test_runtime_history_counts_against_the_same_budget(scenario):
+    loop, queue, _ = scenario
+    loop.reads.session.update(current_topic_id="t", turns=[])
+    loop.reads.invoke("read_topic_history", {"topic_id": "t"}, origin="runtime")
+    queue.append(reply(*(call("read_scoring_rubric", "{}", str(i)) for i in range(6))))
+    with pytest.raises(ModelError, match="工具调用达到上限"):
+        loop.run({})
+    assert [e["origin"] for e in loop.reads.events] == ["runtime"]
+
+
+def test_cancel_during_read_stops_before_next_tool_or_model(scenario, monkeypatch):
+    from app.operations import Jobs, Stopped
+
+    loop, queue, requests = scenario
+    jobs = Jobs()
+    original = loop.reads.invoke
+
+    def cancel_after_read(name, params):
+        result = original(name, params)
+        assert jobs.cancel("workspace", "submission")
+        return result
+
+    monkeypatch.setattr(loop.reads, "invoke", cancel_after_read)
+    queue.append(
+        reply(
+            call("read_scoring_rubric", "{}", "one"),
+            call("read_scoring_rubric", "{}", "two"),
+        )
+    )
+    with jobs.track("workspace", "submission"), pytest.raises(Stopped):
+        loop.run({})
+    assert len(requests) == len(loop.reads.events) == 1
+
+
+def test_parallel_graph_runs_isolate_observations_and_disable_external_tracing():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from langsmith import tracing_context
+    from langsmith.utils import tracing_is_enabled
+
+    barrier = Barrier(2)
+
+    def run(key):
+        tools = InterviewTools(Engine(None), {"topics": [], "rubric": {"score": key}})
+
+        def create(**kwargs):
+            assert tracing_is_enabled() is False
+            message = kwargs["messages"][-1]
+            if message["role"] == "user":
+                barrier.wait(timeout=5)
+                return reply(call("read_scoring_rubric", "{}", "same-id"))
+            assert json.loads(message["content"]) == {"score": key}
+            return reply(body=json.dumps({"selected": key}))
+
+        client = Obj(chat=Obj(completions=Obj(create=create)))
+        with tracing_context(enabled="local"):
+            model = OfferChat(model="test", client=client)
+            outcome = Task(model, "test", Reply, tools).run({})
+            assert tracing_is_enabled() == "local"
+        assert len(tools.events) == 1
+        return outcome["result"]["selected"]
+
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(run, ["first", "second"])) == ["first", "second"]
 
 
 @pytest.mark.parametrize(
@@ -96,21 +222,31 @@ def test_loop_repair_and_native_calls_keep_context(scenario):
     [
         ("read_turn", '{"turn_id":"other"}'),
         ("read_scoring_rubric", "not-json"),
+        ("read_scoring_rubric", "null"),
+        ("read_scoring_rubric", "[]"),
+        ("read_scoring_rubric", '{"extra": "forbidden"}'),
+        ("read_topic_history", '{"topic_id":"t"}'),
         ("read_material_evidence", '{"topic_id":"t","path":"extra"}'),
         ("other", "{}"),
     ],
 )
 def test_bad_calls_return_observation_without_read(scenario, name, args, monkeypatch):
-    loop, _, _ = scenario
+    loop, queue, requests = scenario
     monkeypatch.setattr(
-        loop.tools, "invoke", lambda *a: pytest.fail("should not invoke")
+        loop.reads, "invoke", lambda *a: pytest.fail("should not invoke")
     )
-    assert "error" in json.loads(loop.observation(call(name, args)))
+    queue.extend([reply(call(name, args)), reply(body='{"selected":"t"}')])
+    loop.run({})
+    messages = requests[-1]["messages"]
+    assert messages[-2]["tool_calls"][0]["function"]["arguments"] == args
+    assert messages[-1]["tool_call_id"] == "fn1"
+    assert "error" in json.loads(messages[-1]["content"])
+    assert [e["status"] for e in loop.reads.events] == ["error"]
 
 
 @pytest.mark.parametrize("fault", ["duplicate", "limit", "inconsistent", "overflow"])
 def test_fail_closed(scenario, monkeypatch, fault):
-    loop, queue, modes = scenario
+    loop, queue, requests = scenario
 
     def tool(n):
         return call("read_material_evidence", '{"topic_id":"t"}', str(n))
@@ -122,11 +258,13 @@ def test_fail_closed(scenario, monkeypatch, fault):
     elif fault == "overflow":
         queue.append(reply(*(tool(i) for i in range(7))))
     else:
-        monkeypatch.setattr(loop.tools, "invoke", lambda *_: '{"topic_id":"other"}')
+        monkeypatch.setattr(loop.reads, "invoke", lambda *_: '{"topic_id":"other"}')
         queue.append(reply(tool(0)))
     with pytest.raises(ModelError):
-        loop.run("test")
-    assert len(modes) <= 3 and len(loop.tools.events) <= 2
+        loop.run({"task": "test"})
+    if fault in {"duplicate", "overflow"}:
+        assert not loop.reads.events
+    assert len(requests) <= 3 and len(loop.reads.events) <= 2
 
 
 def test_exact_evidence_restores_full_history_on_fault(monkeypatch):
@@ -161,6 +299,7 @@ def test_trace_never_copies_model_or_tool_text():
                         "sent_chars": private,
                         "raw": private,
                         "model_ms": [14, private],
+                        "nodes": ["reason", private, "validate"],
                     },
                     "tools": [
                         {"name": "read_turn", "args": private, "output": private}
@@ -170,7 +309,11 @@ def test_trace_never_copies_model_or_tool_text():
         }
     )
     assert private not in json.dumps(record)
-    assert record["steps"][0]["loop"] == {"prior_chars": 44, "model_ms": [14]}
+    assert record["steps"][0]["loop"] == {
+        "prior_chars": 44,
+        "model_ms": [14],
+        "nodes": ["reason", "validate"],
+    }
 
 
 def test_manual_retention_is_verbatim_and_part_of_the_idempotency_key(client):
@@ -213,7 +356,7 @@ def test_first_short_decision_and_multi_sentence_excerpt_survive():
 
 
 def opening(loop):
-    loop.tools.session.update(
+    loop.reads.session.update(
         mode="live",
         questions=[],
         current_topic_id=None,
@@ -234,16 +377,13 @@ def opening(loop):
 
 
 def decide(loop):
-    return Engine(None).structured_run(
-        loop,
-        {},
-        InterviewDecision,
-        verify=lambda raw: validate(loop.tools.session, raw, loop.tools.events),
-    )
+    loop.schema = InterviewDecision
+    loop.verify = lambda raw: validate(loop.reads.session, raw, loop.reads.events)
+    return loop.run({})["result"]
 
 
 def test_missing_read_can_use_remaining_tool_budget_during_repair(scenario):
-    loop, queue, modes = scenario
+    loop, queue, requests = scenario
     draft = json.dumps(opening(loop))
     queue.extend(
         [
@@ -253,35 +393,37 @@ def test_missing_read_can_use_remaining_tool_budget_during_repair(scenario):
         ]
     )
     assert decide(loop)["topic_id"] == "t"
-    assert modes == ["auto"] * 3 and loop.rounds == 1
-    assert "missing_read" in loop.messages[3]["content"]
+    assert [r["tool_choice"] for r in requests] == ["auto"] * 3 and len(
+        loop.reads.events
+    ) == 1
+    assert "missing_read" in requests[-1]["messages"][3]["content"]
     assert CURRENT_CALL.get()["repairs"] == 1
 
 
 def test_second_bad_transition_stops_without_persisting_candidate_text(scenario):
-    loop, queue, modes = scenario
+    loop, queue, requests = scenario
     draft = opening(loop)
     draft["question"]["source_quote"] = "绝对不应被记入日志的模型内容"
     queue.extend([reply(body=json.dumps(draft))] * 2)
     with pytest.raises(ModelError, match=r"question\.source_quote") as exc:
         decide(loop)
     state = CURRENT_CALL.get()
-    assert len(modes) == 2 and state["repairs"] == 1
+    assert len(requests) == 2 and state["repairs"] == 1
     assert state["validation_errors"] == [
         {"path": "question.source_quote", "type": "unverified_quote"}
     ]
     assert draft["question"]["source_quote"] not in str(exc.value)
-    assert not loop.tools.session["questions"] and not loop.tools.session["turns"]
+    assert not loop.reads.session["questions"] and not loop.reads.session["turns"]
 
 
 def test_schema_and_business_rejections_share_one_repair(scenario):
-    loop, queue, modes = scenario
+    loop, queue, requests = scenario
     draft = opening(loop)
     draft["progress"] = {"covered": ["ownership"]}
     queue.extend([reply(body="malformed"), reply(body=json.dumps(draft))])
     with pytest.raises(ModelError, match="progress.covered"):
         decide(loop)
-    assert len(modes) == 2
+    assert len(requests) == 2
     assert CURRENT_CALL.get()["validation_errors"] == [
         {"path": "progress.covered", "type": "missing_evidence"}
     ]

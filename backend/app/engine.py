@@ -1,6 +1,5 @@
 import hashlib
 import json
-import re
 import time
 
 from pydantic import BaseModel, ValidationError
@@ -11,6 +10,8 @@ from .schemas import AnalysisOutput
 from .config import config_values, public_settings, uses_responses
 from .usage import CURRENT_CALL, begin_call, end_call, instrument, public_usage
 from .store import now, uid
+
+MISSING_RUNTIME = "缺少模型运行依赖，请在项目根目录安装 requirements.txt 后重启服务。"
 
 
 class ModelError(Exception):
@@ -54,72 +55,27 @@ class Engine:
 
     @staticmethod
     def make_llm(timeout=120):
-        from hello_agents import HelloAgentsLLM
+        from openai import OpenAI
+
+        from .chat_model import OfferChat
 
         state = CURRENT_CALL.get()
         config = state["config"] if state else config_values()
-        llm = HelloAgentsLLM(
-            model=config["MODEL"],
+        client = OpenAI(
             api_key=config["API_KEY"],
             base_url=config["BASE_URL"],
-            provider="custom",
-            temperature=0.2,
-            max_tokens=int(config["MAX_TOKENS"] or 12000),
             timeout=timeout,
+            max_retries=0,
         )
-        # 长推理的读超时不应被 SDK 隐式重发，避免重复生成与未知计费。
-        llm._client.max_retries = 0
         if uses_responses(config["MODEL"]):
             from .responses import adapt
 
-            adapt(llm._client)
-        return instrument(llm)
-
-    @staticmethod
-    def parse(output, schema):
-        if not isinstance(output, str) or not output.strip():
-            raise ValueError("模型未返回 JSON 正文。")
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", output.strip())
-        return schema.model_validate_json(text).model_dump()
-
-    def structured_run(self, agent, context, schema, *, verify=None):
-        prompt = json.dumps(context, ensure_ascii=False)
-        for attempt in range(2):
-            output = agent.run(prompt)
-            hint = ""
-            try:
-                draft = self.parse(output, schema)
-                if verify is not None:
-                    verify(draft)
-                return draft
-            except RejectedOutput as exc:
-                hint = str(exc)
-                errors = [{"path": exc.path, "type": exc.code}]
-            except (ValidationError, ValueError) as exc:
-                errors = (
-                    [
-                        {"path": ".".join(map(str, e["loc"])), "type": e["type"]}
-                        for e in exc.errors(include_input=False, include_url=False)
-                    ][:8]
-                    if isinstance(exc, ValidationError)
-                    else [{"path": "", "type": "empty_output"}]
-                )
-            state = CURRENT_CALL.get()
-            if state is not None:
-                state["validation_errors"] = errors
-            if attempt:
-                fields = "、".join(e["path"] or "JSON 根对象" for e in errors)
-                raise ModelError(
-                    f"自动修正一次后仍未通过校验（{fields}）。{hint}原有记录已保留，请确认后重试。"
-                ) from None
-            if state is not None:
-                state["repairs"] += 1
-            prompt = (
-                "上次输出未通过校验。请依据原始任务返回完整 JSON 对象，不要 Markdown 或说明文字。"
-                "不得猜测证据或修改原始 ID。"
-                + hint
-                + json.dumps(errors, ensure_ascii=False)
-            )
+            adapt(client)
+        return OfferChat(
+            client=instrument(client),
+            model=config["MODEL"],
+            max_tokens=int(config["MAX_TOKENS"] or 12000),
+        )
 
     def live(self, stage: str, context: dict, schema: type[BaseModel]) -> dict:
         if not settings()["configured"]:
@@ -131,7 +87,7 @@ class Engine:
                 from .agent_tools import native_decision
 
                 return native_decision(self, context["session"], schema)
-            from hello_agents import SimpleAgent
+            from .agent_loop import Task
             from .turns import TURN_PROMPT
             from .transcripts import PROMPT as TRANSCRIPT_PROMPT
             from .knowledge_routes import PROMPT as KNOWLEDGE_PROMPT
@@ -159,15 +115,11 @@ class Engine:
                 + "\n输出 Schema："
                 + json.dumps(schema.model_json_schema(), ensure_ascii=False)
             )
-            agent = SimpleAgent(
-                name=stage,
-                llm=self.make_llm(),
-                system_prompt=system,
-                enable_tool_calling=False,
-            )
-            return self.structured_run(agent, context, schema)
+            return Task(self.make_llm(), system, schema).run(context)["result"]
         except (ModelError, Stopped):
             raise
+        except ModuleNotFoundError:
+            raise ModelError(MISSING_RUNTIME) from None
         except (ValidationError, ValueError, TypeError):
             raise ModelError(
                 "模型输出不符合结构契约，本次结果未保存。请重试或检查 JSON 输出与原生工具调用能力。"
@@ -202,6 +154,8 @@ class Engine:
             }
         except ModelError:
             raise
+        except ModuleNotFoundError:
+            raise ModelError(MISSING_RUNTIME) from None
         except Exception:
             raise ModelError(
                 "连接或原生工具调用测试失败，请检查地址、模型、密钥、网络及 tool_calls 支持。"

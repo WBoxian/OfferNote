@@ -3,9 +3,12 @@
 import json
 import secrets
 import time
+from typing import Literal
 
-from .agent_loop import Loop, specifications
+from pydantic import ConfigDict, create_model
+
 from .context_window import compress
+from .engine import ModelError
 from .operations import check
 from .prompts import DATA_RULES, INTERVIEW_PROMPT
 from .store import uid
@@ -13,6 +16,8 @@ from .transition import decision_targets, validate
 
 
 class InterviewTools:
+    limit = 6
+
     def __init__(self, engine, session):
         self.engine, self.session = engine, session
         self.events = []
@@ -29,7 +34,7 @@ class InterviewTools:
         started = time.perf_counter()
         status = "success"
         try:
-            if len(self.events) >= 6:
+            if len(self.events) >= self.limit:
                 raise ValueError("本轮工具调用预算已用尽。")
             if name == "read_turn":
                 if (
@@ -138,8 +143,66 @@ class InterviewTools:
             )
         )
 
+    def langchain_tools(self):
+        """Bind only read capabilities for this topic set and this compressed history."""
+        from langchain.tools import tool
 
-def native_decision(engine, session, schema):
+        registry = {}
+
+        def register(name, description, field=None, choices=()):
+            fields = {field: (Literal[tuple(choices)], ...)} if field else {}
+            schema = create_model(name, __config__=ConfigDict(extra="forbid"), **fields)
+
+            @tool(name, description=description, args_schema=schema)
+            def read(**args):
+                value = self.invoke(name, args)
+                obj = json.loads(value)
+                if "error" not in obj and not self.valid_result(name, args, obj):
+                    raise ModelError(
+                        "工具回传与当前会话不一致。已中止本次决策，回答尚未提交。"
+                    )
+                return value
+
+            read.handle_validation_error = lambda _: self.reject(
+                name, "参数错误。只能使用工具定义中列出的必填字段和编号。"
+            )
+            registry[name] = read
+
+        available = [t["id"] for t in self.session["topics"] if t["status"] != "closed"]
+        if available:
+            register(
+                "read_material_evidence",
+                "读取本场指定主题的冻结材料和候选问题。进入新主题前必须调用。",
+                "topic_id",
+                available,
+            )
+        register("read_scoring_rubric", "读取本场锁定的评分锚点，不向面试者透露答案。")
+        if self.recall:
+            register(
+                "read_turn",
+                "按编号回查本主题被节选的原始回答。",
+                "turn_id",
+                self.recall,
+            )
+        return registry
+
+    def observe(self, call, registry):
+        from langchain.messages import ToolMessage
+
+        name = call["name"]
+        if name not in registry:
+            error = self.reject("unknown", "工具不在本轮允许列表内。")
+        elif call["type"] == "invalid_tool_call":
+            error = self.reject(name, "参数必须是合法的 JSON 对象。")
+        elif set(call["args"]) != set(registry[name].args_schema.model_fields):
+            # StructuredTool skips Pydantic parsing for a zero-argument function.
+            error = self.reject(name, "字段与工具定义不匹配。")
+        else:
+            return registry[name].invoke(call)
+        return ToolMessage(content=error, tool_call_id=call["id"], status="error")
+
+
+def prepare_decision(engine, session):
     tools = InterviewTools(engine, session)
     current = next(
         (t for t in session["topics"] if t["id"] == session["current_topic_id"]), None
@@ -161,16 +224,6 @@ def native_decision(engine, session, schema):
     ]
     memory = compress(history, current, marked=marked)
     tools.recall = {t["turn_id"]: t for t in history if t["turn_id"] in memory.omitted}
-    agent = Loop(
-        engine.make_llm(timeout=90)._client,
-        DATA_RULES
-        + "\n"
-        + INTERVIEW_PROMPT
-        + "\n最终输出 Schema："
-        + json.dumps(schema.model_json_schema(), ensure_ascii=False),
-        tools,
-        specifications(session, memory.omitted),
-    )
     context = {
         "current_topic_history": memory.entries,
         "recallable_turn_ids": memory.omitted,
@@ -190,43 +243,78 @@ def native_decision(engine, session, schema):
         "allowed_targets": decision_targets(session),
         "current_topic_turns": len(history),
     }
-    result = engine.structured_run(
-        agent,
-        context,
+    return tools, context, memory.metrics
+
+
+def native_decision(engine, session, schema):
+    from .agent_loop import Task
+
+    tools, context, metrics = prepare_decision(engine, session)
+    system = (
+        DATA_RULES
+        + "\n"
+        + INTERVIEW_PROMPT
+        + "\n最终输出 Schema："
+        + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+    )
+    task = Task(
+        engine.make_llm(timeout=90),
+        system,
         schema,
+        tools,
         verify=lambda draft: validate(session, draft, tools.events),
     )
+    outcome = task.run(context)
     session["_step_tool_events"] = tools.events
     session["_loop"] = {
-        **memory.metrics,
-        "model_ms": agent.latency,
-        "tool_rounds": agent.rounds,
+        **metrics,
+        "model_ms": outcome["model_ms"],
+        "tool_rounds": outcome["tool_rounds"],
+        "nodes": outcome["nodes"],
         "stop": "structured_output",
     }
-    return result
+    return outcome["result"]
 
 
 def probe_native_tools(engine):
     """用服务端随机值证明实际执行了原生工具，不读取用户材料。"""
-    from hello_agents import FunctionCallAgent, ToolRegistry
+    from langchain.messages import HumanMessage, SystemMessage
+    from langchain.tools import tool
+    from langsmith import tracing_context
 
     nonce = secrets.token_hex(12)
-    called = []
-    registry = ToolRegistry()
 
-    def probe(_value):
-        called.append(True)
+    @tool
+    def get_probe_nonce(input: Literal["check"]) -> str:
+        """读取服务端随机校验值。"""
         return nonce
 
-    registry.register_function("get_probe_nonce", "读取服务端随机校验值。", probe)
-    agent = FunctionCallAgent(
-        name="native-probe",
-        llm=engine.make_llm(timeout=15),
-        tool_registry=registry,
-        max_tool_iterations=1,
-        system_prompt="必须调用 get_probe_nonce 获取随机值，然后仅原样返回该值。不要猜测。",
-    )
-    output = agent.run("请验证工具调用。")
-    if not called or nonce not in output:
-        raise ValueError("未观察到完整的原生工具调用与结果回传。")
+    with tracing_context(enabled=False, parent=False):
+        model = engine.make_llm(timeout=15)
+        messages = [
+            SystemMessage(
+                content="必须调用 get_probe_nonce 获取随机值，然后仅原样返回该值。不要猜测。"
+            ),
+            HumanMessage(content="请验证工具调用。"),
+        ]
+        reply = model.bind_tools([get_probe_nonce]).invoke(messages)
+        if len(reply.tool_calls) != 1 or reply.invalid_tool_calls:
+            raise ValueError("未观察到单次原生工具调用。")
+        call = reply.tool_calls[0]
+        if (
+            not call["id"]
+            or call["name"] != get_probe_nonce.name
+            or call["args"] != {"input": "check"}
+        ):
+            raise ValueError("工具调用参数错误。")
+        observation = get_probe_nonce.invoke(call)
+        output = model.bind_tools([get_probe_nonce], tool_choice="none").invoke(
+            [*messages, reply, observation]
+        )
+        if (
+            output.tool_calls
+            or output.invalid_tool_calls
+            or output.content.strip() != nonce
+        ):
+            raise ValueError("未观察到完整的原生工具调用与结果回传。")
     return {"supported": True, "message": "原生工具调用及结果回传通过。"}

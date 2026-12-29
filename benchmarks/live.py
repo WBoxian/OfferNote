@@ -308,7 +308,7 @@ def main():
         OFFERNOTE_DB=str(folder / "isolated.sqlite3"),
         OFFERNOTE_REDIS_URL="",
     )
-    import hello_agents  # noqa: F401
+    from app.agent_loop import GRAPH  # noqa: F401
     from app.retrieval import bank
 
     encoder = bank().encoder.name

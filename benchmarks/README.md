@@ -2,7 +2,22 @@
 
 [100 场流程](gpt-6-luna/e2e.jsonl) · [40 组分支](gpt-6-luna/branch.jsonl) · [结果汇总](gpt-6-luna/live-results.json) · [故障回放与用量](gpt-6-luna/study.json) · [评测协议](protocol.md) · [历史模型](history.md)
 
-2026-12-28，模型 `gpt-6-luna`，本地向量编码器 `bge-small-zh-v1.5-int8`。主评测固定在 [interview-v3.2](https://github.com/WBoxian/OfferNote/tree/2f34dc1536f4af655ab141b7edb6f940758fde37)，新版 v3.3 另做故障回放。数据均为作者编写的合成材料，部分用于开发。完成率衡量流程是否产出可核对的报告。边界信号是脚本的预期动作，真实求职者的技术水平、评分公允性和面试通过率均未测量。
+## v4.0 运行时回归
+
+`python benchmarks/runtime.py` 使用下文相同的 100 组材料，走 FastAPI、LangChain、LangGraph、Responses SDK 与 SQLite。HTTP 传输替换为脚本响应，分析输出由合成材料固定。前 20 场各 3 轮、后 80 场各 5 轮。每场只在首次提交回答时注入一类故障。脚本用临时数据库运行，结束时对照[汇总文件](runtime-results.json)，无需密钥、Redis 或模型费用。
+
+| 注入故障 | 场次 | 验收结果 |
+| --- | ---: | --- |
+| 首次输出错误 JSON | 25 | 保留已读材料，修正一次后提交 |
+| 首次引用简历中没有的原话 | 25 | 按引文错误修正一次后提交 |
+| 修正后仍引用虚构原话 | 25 | 拒绝提交，工作区与请求前完全相同 |
+| 同批工具调用编号重复 | 25 | 首次模型请求后中止，工作区保持原样 |
+
+后两组排除故障后显式重试，沿用原请求编号和版本。最终 100 场均写入完整报告。460 条成功提交的回答逐条重放，回答列表和模型调用计数均未改变。该实验验证程序在已知故障下的行为，无法估计真实模型的修正概率或判断质量。与下文的 76/100 采用不同响应源、重试条件和成功定义，不能相减计算提升。
+
+## 迁移前的 GPT-6 Luna 实测
+
+2026-12-28，模型 `gpt-6-luna`，本地向量编码器 `bge-small-zh-v1.5-int8`。主评测固定在 [interview-v3.2](https://github.com/WBoxian/OfferNote/tree/2f34dc1536f4af655ab141b7edb6f940758fde37)，v3.3 另做故障回放。数据均为作者编写的合成材料，部分用于开发。完成率衡量流程是否产出可核对的报告。边界信号是脚本的预期动作，真实求职者的技术水平、评分公允性和面试通过率均未测量。
 
 ## 1. 一场面试能否完整跑通
 
@@ -187,13 +202,13 @@ python benchmarks/judge.py
 
 ### 调用真实模型会产生费用
 
-通过进程环境提供 `OPENAI_API_KEY`，不要在命令行或文件示例中粘贴密钥。下面仅演示**当前版本**每套各取 1 个样本，两套共用累计上限。单次运行不等于完整实验。
+通过进程环境提供 `OPENAI_API_KEY`，不要在命令行或文件示例中粘贴密钥。下面仅演示 **interview-v4.0**每套各取 1 个样本，两套共用累计上限。单次运行不等于完整实验。
 
 ```sh
-python benchmarks/live.py e2e --live --limit-usd 0.94 --expected-version interview-v3.3 --count 1
-python benchmarks/live.py branch --live --limit-usd 0.94 --expected-version interview-v3.3 --count 1
+python benchmarks/live.py e2e --live --limit-usd 0.94 --expected-version interview-v4.0 --count 1
+python benchmarks/live.py branch --live --limit-usd 0.94 --expected-version interview-v4.0 --count 1
 python benchmarks/decisions.py
-python benchmarks/score.py --folder data/eval/gpt-6-luna/interview-v3.3
+python benchmarks/score.py --folder data/eval/gpt-6-luna/interview-v4.0
 ```
 
 - 版本不符时在发出请求前中止。`--count` 指最高样本编号，跳过已有记录，失败也会保留。默认网络异常停止。`--next-after-timeout` 允许保留单次网络故障后进入下一个样本，连续两次故障会暂停。

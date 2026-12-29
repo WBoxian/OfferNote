@@ -39,6 +39,8 @@ jobs:
       - run: python -m playwright install --only-shell chromium
       - run: python scripts/check_browser.py
       - run: python scripts/verify_live_adapter.py
+      - name: Replay 100 synthetic interviews with injected faults
+        run: python benchmarks/runtime.py
       - run: python main.py --demo
       - run: python -S benchmarks/score.py
       - run: python -S benchmarks/study.py

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660" width="1000" height="660" role="img" aria-labelledby="title description">
   <title id="title">OfferNote 的面试数据流</title>
-  <desc id="description">简历和岗位要求用于备题，项目资料经本地索引、检索和手动确认后可选加入。每轮并行决定下一步并独立评审，校验后提交。继续则追问或切题，结束则按原始问答生成复盘和复练建议。</desc>
+  <desc id="description">LangChain 统一接入模型和工具。简历、岗位要求和可选的项目资料用于备题。LangGraph 编排 ReAct 决策，与单轮评审并行。校验后提交，继续则追问或切题，结束则按原始问答复盘。</desc>
   <defs>
     <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path fill="#963a2a" d="M0 0 10 5 0 10Z"/></marker>
     <style>
@@ -27,8 +27,8 @@
   </g>
   <g>
     <rect x="242" y="58" width="194" height="68" rx="5"/>
-    <text class="title" x="339" y="89">提取考察主题</text>
-    <text x="339" y="113">按岗位要求匹配</text>
+    <text class="title" x="339" y="89">LangChain 分析</text>
+    <text x="339" y="113">提取岗位考察主题</text>
   </g>
   <g>
     <rect x="472" y="58" width="218" height="68" rx="5"/>
@@ -72,8 +72,8 @@
   <path class="link" d="M711 364V406H676" marker-end="url(#tip)"/>
   <g>
     <rect x="310" y="288" width="362" height="68" rx="5"/>
-    <text class="title" x="491" y="319">面试官决策</text>
-    <text x="491" y="343">模型与只读工具往返，最多 2 轮</text>
+    <text class="title" x="491" y="319">LangGraph 编排 ReAct 决策</text>
+    <text x="491" y="343">按需读证据，再判断追问或换题</text>
   </g>
   <g>
     <rect x="310" y="372" width="362" height="68" rx="5"/>

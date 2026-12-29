@@ -8,6 +8,13 @@ const actions = {
   finish: '结束面试',
 }
 
+const nodes = {
+  reason: '决策',
+  act: '调用工具并读取结果',
+  validate: '校验',
+  repair: '请求修正',
+}
+
 const tools: Record<string, string> = {
   read_turn: '回查完整回答',
   read_material_evidence: '核对材料',
@@ -102,6 +109,11 @@ export function DecisionLog({ session, workspaceId }: { session: Session; worksp
                   {entry.loop.compressed > 0 &&
                     ` · 节选 ${entry.loop.compressed} 轮，保护 ${entry.loop.pinned} 处原文`}
                   {entry.loop.restored > 0 && ` · ${entry.loop.restored} 轮已还原全文`}
+                </p>
+              )}
+              {!!entry.loop?.nodes?.length && (
+                <p className="muted small">
+                  ReAct · {entry.loop.nodes.map((node) => nodes[node]).join(' → ')}
                 </p>
               )}
               {entry.tools.length > 0 && (

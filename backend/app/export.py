@@ -73,6 +73,12 @@ def decision_trace(session):
             step["loop"]["model_ms"] = [
                 ms for ms in loop.get("model_ms", []) if type(ms) is int
             ][:4]
+            if isinstance(loop.get("nodes"), list):
+                step["loop"]["nodes"] = [
+                    node
+                    for node in loop["nodes"]
+                    if node in ("reason", "act", "validate", "repair")
+                ][:9]
         steps.append(step)
     return {
         "version": 1,

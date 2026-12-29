@@ -1,0 +1,16 @@
+{
+  "protocol": "interview-v4.0",
+  "provider": "scripted Responses via httpx.MockTransport",
+  "cases": 100,
+  "faults": {
+    "bad_json": 25,
+    "wrong_quote": 25,
+    "persistent_wrong_quote": 25,
+    "duplicate_tool_id": 25
+  },
+  "repaired": 50,
+  "idempotent_replays": 460,
+  "completed": 100,
+  "rolled_back": 50,
+  "explicit_retries": 50
+}

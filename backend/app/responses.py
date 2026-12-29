@@ -1,4 +1,4 @@
-"""Stateless Responses transport with HelloAgents tool and usage compatibility."""
+"""Stateless Responses transport for the metered LangChain chat model."""
 
 from types import SimpleNamespace as Obj
 

@@ -3,6 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 from dotenv import dotenv_values
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from app.agent_loop import Task
+from app.chat_model import OfferChat
 from fastapi.testclient import TestClient
 
 from app.config import ModelConfigInput, save_config
@@ -77,14 +80,14 @@ def test_settings_api_redaction_validation_and_origin(tmp_path, clean_config):
         assert invalid.status_code == 422 and "private-test-key" not in invalid.text
 
 
-def fake_llm(responses):
+def fake_client(responses):
     client = SimpleNamespace(
         chat=SimpleNamespace(
             completions=SimpleNamespace(create=lambda **_: next(responses))
         ),
         close=lambda: None,
     )
-    return SimpleNamespace(_client=client)
+    return client
 
 
 def response(finish="stop", usage=True):
@@ -99,10 +102,10 @@ def response(finish="stop", usage=True):
 def test_usage_counts_tool_rounds_retries_and_truncation():
     state, token = begin_call({})
     try:
-        llm = instrument(fake_llm(iter([response(), response("length")])))
-        llm._client.chat.completions.create()
+        client = instrument(fake_client(iter([response(), response("length")])))
+        client.chat.completions.create()
         with pytest.raises(ModelError, match="Token 上限"):
-            llm._client.chat.completions.create()
+            client.chat.completions.create()
         usage = public_usage(state)
         assert (
             usage["tokens"] == 60
@@ -133,9 +136,9 @@ def test_estimate_requires_known_model_and_complete_cache_usage(
         first, last = response(), response()
         first.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=4)
         last.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=cached)
-        llm = instrument(fake_llm(iter([first, last])))
+        client = instrument(fake_client(iter([first, last])))
         for _ in range(2):
-            llm._client.chat.completions.create()
+            client.chat.completions.create()
         data = public_usage(state)
         assert data["usage_complete"] and data["model_requests"] == 2
         assert data["estimated_usd"] == price
@@ -149,8 +152,8 @@ def test_estimate_requires_known_model_and_complete_cache_usage(
 def test_missing_usage_is_not_zero():
     state, token = begin_call({})
     try:
-        llm = instrument(fake_llm(iter([response(usage=False)])))
-        llm._client.chat.completions.create()
+        client = instrument(fake_client(iter([response(usage=False)])))
+        client.chat.completions.create()
         assert public_usage(state)["tokens"] is None
         assert not public_usage(state)["usage_complete"]
     finally:
@@ -166,10 +169,11 @@ def test_long_generation_timeout_and_no_implicit_sdk_retries(monkeypatch, clean_
         monkeypatch.setenv("OFFERNOTE_" + key, value)
     llm = Engine.make_llm()
     try:
-        assert llm.timeout == 120
-        assert llm._client.max_retries == 0
+        assert isinstance(llm, OfferChat)
+        assert llm.client.timeout == 120
+        assert llm.client.max_retries == 0
     finally:
-        llm._client.close()
+        llm.client.close()
 
 
 def test_wrapped_timeout_is_classified_without_leaking_details(
@@ -205,17 +209,16 @@ def test_wrapped_timeout_is_classified_without_leaking_details(
 
 def test_contract_repair_once_and_failure_is_explicit():
     good = json.dumps(demo.analyze(demo.RESUME, demo.JOB), ensure_ascii=False)
-    calls = []
-    outputs = iter(['{"summary":"only summary"}', good])
-    agent = SimpleNamespace(run=lambda prompt: (calls.append(prompt), next(outputs))[1])
-    assert Engine(None).structured_run(agent, {}, AnalysisOutput)["claims"]
-    assert len(calls) == 2 and "requirements" in calls[1]
-    failing = SimpleNamespace(run=lambda _: "{}")
+    agent = FakeListChatModel(responses=['{"summary":"only summary"}', good])
+    run = Task(agent, "分析简历", AnalysisOutput).run({})
+    assert run["result"]["claims"]
+    assert run["nodes"] == ["reason", "validate", "repair", "reason", "validate"]
+    assert len(run["model_ms"]) == 2
     with pytest.raises(ModelError, match="自动修正一次"):
-        Engine(None).structured_run(failing, {}, AnalysisOutput)
+        Task(FakeListChatModel(responses=["{}"]), "分析简历", AnalysisOutput).run({})
 
 
-def test_reasoning_exhaustion_is_reported_as_truncation_through_helloagents(
+def test_reasoning_exhaustion_is_reported_as_truncation_through_langchain(
     monkeypatch, clean_config
 ):
     from openai.resources.chat.completions import Completions

@@ -5,15 +5,14 @@ import json
 from pathlib import Path
 import random
 import sys
-from types import SimpleNamespace
 
 from scenarios import profiles, workflows
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "backend"))
-from app.agent_tools import native_decision  # noqa: E402
+from app.agent_tools import prepare_decision  # noqa: E402
 from app.context_window import compress  # noqa: E402
-from app.schemas import InterviewDecision  # noqa: E402
+from app.engine import Engine  # noqa: E402
 
 # Seven distinct narratives, with an explicit insertion position for labelled claims.
 # The eight-turn ceiling and 6,000-character per-answer limit also apply to the app.
@@ -92,12 +91,8 @@ def fixture(index, rows):
 
 def replay(index, rows):
     session, labels = fixture(index, rows)
-    engine = SimpleNamespace(
-        store=None,
-        make_llm=lambda **_: SimpleNamespace(_client=None),
-        structured_run=lambda loop, prompt, _, **kwargs: (loop, prompt),
-    )
-    loop, prompt = native_decision(engine, session, InterviewDecision)
+    engine = Engine(None)
+    tools, prompt, metrics = prepare_decision(engine, session)
     latest = session["turns"][-1]
     assert prompt["latest_turn"] == {
         "turn_id": latest["id"],
@@ -108,7 +103,7 @@ def replay(index, rows):
     recent = dict(list(full.items())[-4:])  # parent 604f4b3, history[-5:-1]
     selected = {t["turn_id"]: t["answer"] for t in prompt["current_topic_history"]}
     assert selected["turn-6"] == full["turn-6"]
-    assert session["_loop"]["prior_chars"] > 1800
+    assert metrics["prior_chars"] > 1800
     results = {}
 
     def measure(name, answer):
@@ -129,17 +124,16 @@ def replay(index, rows):
     turn_id = f"turn-{detail}"
     if not results["automatic"]["detail"]:
         assert turn_id in prompt["recallable_turn_ids"]
-        fn = SimpleNamespace(
-            name="read_turn", arguments=json.dumps({"turn_id": turn_id})
+        recalled = json.loads(
+            tools.langchain_tools()["read_turn"].invoke({"turn_id": turn_id})
         )
-        recalled = json.loads(loop.observation(SimpleNamespace(function=fn)))
         results["automatic"].update(
             targeted_reads=1, exact_readbacks=int(recalled["answer"] == full[turn_id])
         )
 
     # Simulate a candidate highlighting the exact technical detail before submitting.
     session["turns"][detail]["retained_quote"] = labels[detail][1]
-    _, pinned = native_decision(engine, session, InterviewDecision)
+    _, pinned, _ = prepare_decision(engine, session)
     measure(
         "user_marked",
         {t["turn_id"]: t["answer"] for t in pinned["current_topic_history"]},

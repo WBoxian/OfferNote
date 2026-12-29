@@ -8,12 +8,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 
-def response_for(body):
+def response_for(body, *, analysis=None, repair_opening=False):
     from app import demo
     from app.rubric import RUBRIC
 
     messages = body["messages"]
-    user = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+    user = next(m["content"] for m in messages if m["role"] == "user")
     if body.get("tools"):
         names = {t["function"]["name"] for t in body["tools"]}
         if "get_probe_nonce" in names:
@@ -48,7 +48,10 @@ def response_for(body):
             else "finish"
         )
         target = available[0] if action == "switch_topic" else current
-        if messages[-1]["role"] != "tool" and body.get("tool_choice") != "none":
+        if (
+            not any(m["role"] == "tool" for m in messages)
+            and body.get("tool_choice") != "none"
+        ):
             calls = [
                 {
                     "id": "material-call",
@@ -66,6 +69,9 @@ def response_for(body):
             for m in messages
             if m["role"] == "tool" and m.get("tool_call_id") == "material-call"
         )
+        if repair_opening and not current and messages[-1]["role"] == "tool":
+            # Force exactly one correction after a successful read, including on Responses.
+            return {"role": "assistant", "content": "malformed"}
         progress = {"covered": [], "gaps": [], "contradictions": [], "evidence": []}
         if context["latest_turn"]:
             turn = context["latest_turn"]
@@ -107,7 +113,7 @@ def response_for(body):
             "next_practice": "提供验证记录",
         }
     elif "resume" in context and "rubric" not in context:
-        output = demo.analyze(context["resume"], context["job"])
+        output = analysis or demo.analyze(context["resume"], context["job"])
     elif "rubric" not in context and "turns" in context:
         output = {
             "answers": [
@@ -168,34 +174,136 @@ def response_for(body):
     return {"role": "assistant", "content": json.dumps(output, ensure_ascii=False)}
 
 
+def responses_request(body):
+    """Check stateless continuation and translate the synthetic request for response_for."""
+    assert body["store"] is False and body["reasoning"] == {"effort": "low"}
+    assert not body["stream"] and "previous_response_id" not in body
+    messages = []
+    pending = set()
+    for item in body["input"]:
+        kind = item.get("type")
+        if kind == "reasoning":
+            assert item["encrypted_content"] == "local-only"
+        elif kind == "function_call":
+            assert body["include"] == ["reasoning.encrypted_content"]
+            assert any(m.get("type") == "reasoning" for m in body["input"])
+            pending.add(item["call_id"])
+        elif kind == "function_call_output":
+            pending.remove(item["call_id"])
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": item["call_id"],
+                    "content": item["output"],
+                }
+            )
+        elif item.get("role") == "assistant":
+            messages.append(
+                {"role": "assistant", "content": item["content"][0]["text"]}
+            )
+        else:
+            messages.append(item)
+    assert not pending
+    return {
+        "messages": messages,
+        "tools": [{"function": t} for t in body.get("tools", [])],
+        "tool_choice": body.get("tool_choice"),
+    }
+
+
+def responses_result(message, model):
+    if calls := message.get("tool_calls"):
+        output = [
+            {
+                "type": "reasoning",
+                "id": "rs_1",
+                "summary": [],
+                "encrypted_content": "local-only",
+            },
+            *[
+                {
+                    "type": "function_call",
+                    "id": "fc_" + call["id"],
+                    "call_id": call["id"],
+                    **call["function"],
+                }
+                for call in calls
+            ],
+        ]
+    else:
+        output = [
+            {
+                "type": "message",
+                "id": "msg_test",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": message["content"],
+                        "annotations": [],
+                    }
+                ],
+            }
+        ]
+    return {
+        "id": "resp_local",
+        "object": "response",
+        "created_at": 0,
+        "model": model,
+        "status": "completed",
+        "output": output,
+        "usage": {
+            "input_tokens": 10,
+            "output_tokens": 10,
+            "total_tokens": 20,
+            "input_tokens_details": {"cached_tokens": 0},
+        },
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     requests = []
     suppress_tools = False
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        responses = self.path == "/v1/responses"
+        assert self.path in {"/v1/chat/completions", "/v1/responses"}
+        assert responses == (body["model"] == "gpt-6-luna")
+        model = body["model"]
+        if responses:
+            body = responses_request(body)
         self.requests.append(body)
         message = (
             {"role": "assistant", "content": "{}"}
             if self.suppress_tools and body.get("tools")
-            else response_for(body)
+            else response_for(body, repair_opening=True)
         )
-        result = {
-            "id": "local-test",
-            "object": "chat.completion",
-            "created": 0,
-            "model": "local-check",
-            "choices": [
-                {
-                    "index": 0,
-                    "message": message,
-                    "finish_reason": "tool_calls"
-                    if message.get("tool_calls")
-                    else "stop",
-                }
-            ],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
-        }
+        result = (
+            responses_result(message, model)
+            if responses
+            else {
+                "id": "local-test",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "local-check",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": message,
+                        "finish_reason": "tool_calls"
+                        if message.get("tool_calls")
+                        else "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 10,
+                    "total_tokens": 20,
+                },
+            }
+        )
         encoded = json.dumps(result).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -212,6 +320,7 @@ def verify():
     from fastapi.testclient import TestClient
     from app.main import create_app
 
+    Handler.requests.clear()
     with tempfile.TemporaryDirectory(prefix="offernote-native-") as directory:
         with TestClient(create_app(str(Path(directory) / "test.sqlite3"))) as client:
 
@@ -229,6 +338,16 @@ def verify():
             )
             session = workspace["sessions"][-1]
             assert len(session["questions"]) == 1
+            assert session["prompt_version"] == "interview-v4.0"
+            assert session["trace"][0]["loop"]["nodes"] == [
+                "reason",
+                "act",
+                "reason",
+                "validate",
+                "repair",
+                "reason",
+                "validate",
+            ]
             for index in range(4):
                 request(
                     "POST",
@@ -267,10 +386,16 @@ def verify():
                 for body in Handler.requests
                 for m in body["messages"]
             )
-            assert all(
-                len([m for m in body["messages"] if m["role"] == "user"]) == 1
+            corrections = [
+                body["messages"]
                 for body in Handler.requests
-            )
+                if sum(m["role"] == "user" for m in body["messages"]) > 1
+            ]
+            assert len(corrections) == 1
+            assert corrections[0][-2]["content"] == "malformed"
+            assert "上次输出未通过校验" in corrections[0][-1]["content"]
+            assert any(m["role"] == "tool" for m in corrections[0])
+            assert sum(e.get("repairs", 0) for e in events) == 1
             Handler.suppress_tools = True
             try:
                 assert client.post("/api/model-check").status_code == 502
@@ -285,5 +410,5 @@ def verify():
             finally:
                 Handler.suppress_tools = False
             print(
-                "PASS: HelloAgents client and bounded native tool loop, three rounds in one topic, topic switch, independent judge and weighted score."
+                "PASS: LangChain / LangGraph ReAct, three rounds in one topic, topic switch, independent judge and weighted score."
             )

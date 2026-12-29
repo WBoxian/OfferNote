@@ -1,150 +1,197 @@
-"""Bounded model → validated read → observation → decision loop for one interview turn."""
+"""A per-decision ReAct graph. Only validated output and numeric/enum telemetry leave it."""
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import cached_property
 import json
+from operator import add
+import re
 from time import perf_counter
+from typing import Annotated, Literal, TypedDict
 
-from .engine import ModelError
+from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+from langsmith import tracing_context
+from pydantic import BaseModel, ValidationError
+
+from .agent_tools import InterviewTools
+from .engine import ModelError, RejectedOutput
 from .operations import check
 from .usage import CURRENT_CALL
 
-
-def tool_spec(name, description, field=None, allowed=()):
-    props = {} if field is None else {field: {"type": "string", "enum": list(allowed)}}
-    return {
-        "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": props,
-                "required": list(props),
-                "additionalProperties": False,
-            },
-        },
-    }
+MAX_REQUESTS = 4
+MAX_ROUNDS = 2
 
 
-def specifications(session, recall):
-    available = [t["id"] for t in session["topics"] if t["status"] != "closed"]
-    specs = [
-        tool_spec(
-            "read_material_evidence",
-            "读取本场指定主题的冻结材料和候选问题。进入新主题前必须调用。",
-            "topic_id",
-            available,
-        ),
-        tool_spec(
-            "read_scoring_rubric", "读取本场锁定的评分锚点，不向面试者透露答案。"
-        ),
-    ]
-    if recall:
-        specs.append(
-            tool_spec(
-                "read_turn", "按编号回查本主题被节选的原始回答。", "turn_id", recall
-            )
-        )
-    return specs
+class Outcome(TypedDict):
+    result: dict
+    model_ms: Annotated[list[int], add]
+    nodes: Annotated[list[str], add]
+    tool_rounds: int
+
+
+class State(Outcome):
+    messages: Annotated[list[BaseMessage], add]
+    correction: str
+    repaired: bool
 
 
 @dataclass
-class Loop:
-    client: object
+class Task:
+    model: BaseChatModel
     system: str
-    tools: object
-    specs: list
-    # At most two rounds of tool use plus a final decision. A JSON repair shares this budget.
-    requests: int = 0
-    rounds: int = 0
-    seen: set = field(default_factory=set)
-    latency: list = field(default_factory=list)
-    messages: list = field(default_factory=list)
+    schema: type[BaseModel]
+    reads: InterviewTools | None = None
+    verify: Callable[[dict], None] | None = None
 
-    def observation(self, call):
-        payload = call.function
-        name = payload.name
-        spec = next(
-            (s["function"] for s in self.specs if s["function"]["name"] == name), None
-        )
-        try:
-            args = json.loads(payload.arguments)
-        except (TypeError, ValueError, RecursionError):
-            args = None
-        if spec is None:
-            return self.tools.reject("unknown", "工具不在本轮允许列表内。")
-        fields = spec["parameters"]["properties"]
-        if (
-            not isinstance(args, dict)
-            or set(args) != set(fields)
-            or any(args[k] not in rule["enum"] for k, rule in fields.items())
-        ):
-            return self.tools.reject(
-                name, "参数错误。只能使用工具定义中列出的必填字段和编号。"
-            )
-        value = self.tools.invoke(name, args)
-        obj = json.loads(value)
-        if "error" not in obj and not self.tools.valid_result(name, args, obj):
-            raise ModelError("工具回传与当前会话不一致。已中止本次决策，回答尚未提交。")
-        return value
+    @cached_property
+    def tools(self):
+        return self.reads.langchain_tools() if self.reads else {}
 
-    def run(self, prompt):
-        messages = self.messages
-        if not messages:
-            messages.append({"role": "system", "content": self.system})
-        messages.append({"role": "user", "content": prompt})
-        config = CURRENT_CALL.get()["config"]
-        while self.requests < 4:
-            check()
-            self.requests += 1
-            start = perf_counter()
-            reply = self.client.chat.completions.create(
-                messages=messages,
-                model=config["MODEL"],
-                max_tokens=int(config["MAX_TOKENS"] or 12000),
-                temperature=0.2,
-                tools=self.specs,
-                tool_choice="auto" if self.rounds < 2 else "none",
-            )
-            self.latency.append(round((perf_counter() - start) * 1000))
-            check()
-            choice = reply.choices[0]
-            message = choice.message
-            pending = message.tool_calls or []
-            if not pending:
-                if choice.finish_reason != "stop":
-                    raise ModelError("模型未给出完整的面试决策，未提交本次回答。")
-                # Only a validated final object may advance the session, never a tool result.
-                messages.append({"role": "assistant", "content": message.content or ""})
-                return message.content
-            self.rounds += 1
-            if self.rounds > 2 or len(pending) + len(self.tools.events) > 6:
-                raise ModelError("本轮工具调用达到上限，已停止循环。请保留草稿后重试。")
-            messages.append(
+    def run(self, context: dict) -> Outcome:
+        # No persisted prompts, global chat cache, or tracing to an external service.
+        with tracing_context(enabled=False, parent=False):
+            return GRAPH.invoke(
                 {
-                    "role": "assistant",
-                    "content": message.content or "",
-                    "tool_calls": [
-                        {
-                            "type": "function",
-                            "id": c.id,
-                            "function": {
-                                "name": c.function.name,
-                                "arguments": c.function.arguments,
-                            },
-                        }
-                        for c in pending
+                    "messages": [
+                        SystemMessage(content=self.system),
+                        HumanMessage(content=json.dumps(context, ensure_ascii=False)),
                     ],
-                }
+                    "tool_rounds": 0,
+                    "repaired": False,
+                },
+                context=self,
+                config={"recursion_limit": 14},
             )
-            for call in pending:
-                check()
-                if not call.id or call.id in self.seen:
-                    raise ModelError("工具调用编号缺失或重复，未重复执行。")
-                self.seen.add(call.id)
-                observation = self.observation(call)
-                check()
-                messages.append(
-                    {"role": "tool", "tool_call_id": call.id, "content": observation}
-                )
+
+
+def reason(state: State, runtime: Runtime[Task]):
+    check()
+    if len(state["model_ms"]) >= MAX_REQUESTS:
         raise ModelError("超过单轮模型请求预算。已有面试记录保留，未提交本次回答。")
+    task = runtime.context
+    model = task.model
+    if task.tools:
+        model = model.bind_tools(
+            list(task.tools.values()),
+            tool_choice="auto" if state["tool_rounds"] < MAX_ROUNDS else "none",
+        )
+    start = perf_counter()
+    reply = model.invoke(state["messages"])
+    elapsed = round((perf_counter() - start) * 1000)
+    check()
+    return {"messages": [reply], "model_ms": [elapsed], "nodes": ["reason"]}
+
+
+def route(state: State) -> Literal["act", "validate"]:
+    message: AIMessage = state["messages"][-1]
+    return "act" if message.tool_calls or message.invalid_tool_calls else "validate"
+
+
+def act(state: State, runtime: Runtime[Task]):
+    """Check call IDs and budget before the first read, then return one observation per call."""
+    task = runtime.context
+    message: AIMessage = state["messages"][-1]
+    pending = message.tool_calls + message.invalid_tool_calls
+    if (
+        not task.reads
+        or state["tool_rounds"] >= MAX_ROUNDS
+        or len(pending) + len(task.reads.events) > task.reads.limit
+    ):
+        raise ModelError("本轮工具调用达到上限，已停止循环。请保留草稿后重试。")
+    seen = {m.tool_call_id for m in state["messages"] if isinstance(m, ToolMessage)}
+    for call in pending:
+        key = call.get("id")
+        if not key or not key.strip() or key in seen:
+            raise ModelError("工具调用编号缺失或重复，未重复执行。")
+        seen.add(key)
+    if message.invalid_tool_calls and (
+        raw := message.additional_kwargs.get("tool_calls")
+    ):
+        order = {call["id"]: i for i, call in enumerate(raw)}
+        pending.sort(key=lambda call: order[call["id"]])
+    observations = []
+    for call in pending:
+        check()
+        observations.append(task.reads.observe(call, task.tools))
+        check()
+    return {
+        "messages": observations,
+        "tool_rounds": state["tool_rounds"] + 1,
+        "nodes": ["act"],
+    }
+
+
+def validate_output(state: State, runtime: Runtime[Task]):
+    check()
+    task = runtime.context
+    text = state["messages"][-1].content
+    hint = ""
+    try:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+        draft = task.schema.model_validate_json(text).model_dump()
+        if task.verify:
+            task.verify(draft)
+        return {"result": draft, "correction": "", "nodes": ["validate"]}
+    except RejectedOutput as exc:
+        hint = str(exc)
+        errors = [{"path": exc.path, "type": exc.code}]
+    except ValidationError as exc:
+        errors = [
+            {"path": ".".join(map(str, e["loc"])), "type": e["type"]}
+            for e in exc.errors(include_input=False, include_url=False)[:8]
+        ]
+    except ValueError:
+        errors = [{"path": "", "type": "empty_output"}]
+    usage = CURRENT_CALL.get()
+    if usage is not None:
+        usage["validation_errors"] = errors
+    if state["repaired"]:
+        fields = "、".join(e["path"] or "JSON 根对象" for e in errors)
+        raise ModelError(
+            f"自动修正一次后仍未通过校验（{fields}）。{hint}原有记录已保留，请确认后重试。"
+        ) from None
+    return {
+        "correction": hint + json.dumps(errors, ensure_ascii=False),
+        "nodes": ["validate"],
+    }
+
+
+def repair(state: State):
+    check()
+    usage = CURRENT_CALL.get()
+    if usage is not None:
+        usage["repairs"] += 1
+    prompt = (
+        "上次输出未通过校验。请依据原始任务返回完整 JSON 对象，不要 Markdown 或说明文字。"
+        "不得猜测证据或修改原始 ID。" + state["correction"]
+    )
+    return {
+        "messages": [HumanMessage(content=prompt)],
+        "repaired": True,
+        "nodes": ["repair"],
+    }
+
+
+def build_graph():
+    graph = StateGraph(State, context_schema=Task, output_schema=Outcome)
+    graph.add_node("reason", reason)
+    graph.add_node("act", act)
+    graph.add_node("validate", validate_output)
+    graph.add_node("repair", repair)
+    graph.add_edge(START, "reason")
+    graph.add_conditional_edges("reason", route)
+    graph.add_edge("act", "reason")
+    graph.add_conditional_edges(
+        "validate", lambda s: "repair" if s["correction"] else END, ["repair", END]
+    )
+    graph.add_edge("repair", "reason")
+    return graph.compile(name="OfferNote")
+
+
+GRAPH = build_graph()

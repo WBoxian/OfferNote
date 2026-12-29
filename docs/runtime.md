@@ -23,6 +23,10 @@
 
 ## 模型配置
 
+独立版的 `interview-v4.0` 使用 LangChain 与 LangGraph。已有安装升级时，在仓库根目录执行 `python -m pip install -r requirements.txt`、`npm run build --prefix frontend` 并重启工作台。保留原有数据库和模型配置。仅使用 `backend/requirements.txt` 可运行离线练习。
+
+每次决策的图状态仅存在于内存。应用关闭 LangChain 聊天缓存和本轮 LangSmith 自动追踪，Responses 请求设置 `store=false`。这不会改变模型供应商的日志政策。原文和答案仍会保存在本地工作区。导出的决策轨迹只包含预设节点名、编号、动作和统计字段，省略工具参数与返回正文。新版可以继续打开旧记录，旧步骤不会补写 ReAct 节点。
+
 复制 [环境变量示例](../.env.example) 后编辑 `.env`，或在界面保存。手动修改文件后重启后端。环境中已有同名变量时优先检查启动进程的配置。
 
 - `OFFERNOTE_BASE_URL` 填服务的 API 基础地址，例如 `https://api.openai.com/v1`。不要附加具体请求路径。

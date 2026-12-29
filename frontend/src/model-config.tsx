@@ -98,6 +98,11 @@ export function ModelConfigPanel() {
       title="模型连接配置"
       description="默认使用 GPT-6 Luna。Luna 和 Codex 通过 Responses API 调用，其他模型需支持 Chat Completions 和原生工具调用。"
     >
+      {settings && (
+        <p className="muted small">
+          当前运行时　{settings.adapter}　·　{settings.protocol}
+        </p>
+      )}
       <div className="model-config-form">
         <label>
           API 基础地址

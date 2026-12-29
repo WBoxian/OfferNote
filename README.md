@@ -27,7 +27,7 @@
 
 ![在限定资料内核实文档版本问题](docs/images/knowledge.png)
 
-**决策记录**　查看每个已提交动作的读工具来源、耗时、题号和追问理由。可导出隐藏个人正文的 JSON，完整问答另存 Markdown。
+**决策记录**　查看每个已提交动作的工具来源、耗时、题号和追问理由。v4.0 还会标出工具往返和校验修正的顺序。可导出隐藏个人正文的 JSON，完整问答另存 Markdown。
 
 ![查看已提交决策的取材过程和分段耗时](docs/images/trace.png)
 
@@ -43,7 +43,13 @@
 
 ## 工程设计与验证
 
-[运行时设计](docs/agent.md)覆盖模型循环、工具调用、上下文、取消和版本冲突。[检索说明](docs/retrieval.md)列出离线切片、在线排序、参数选择与失败分析。所有公开面试材料均为合成样本。这里关注能否提交、能否引证、能否恢复，真实候选人的技术水平仍需面试官判断。
+**当前运行时 · interview-v4.0**　LangChain 统一接入简历分析、面试、单轮评审和终评。LangGraph 编排 [ReAct 决策循环](docs/agent.md)。例如，候选人改口说自己只做过联调，面试官可回查被节选的回答，再决定追问职责边界还是换题。程序核对工具读取记录、主题和逐字引文，通过后才写入 SQLite。前端仍使用 React。
+
+[100 场故障注入](benchmarks/runtime-results.json)使用脚本模拟模型响应。50 场格式错误或错引原文在一次修正后继续，另 50 场持续错引或工具编号冲突时均未提交，排除故障后显式重试完成。**460 次重复提交均未新增回答或触发模型调用**。[回放脚本](benchmarks/runtime.py)验证恢复和幂等，不测模型判断质量。
+
+### 检索、并发与历史模型实测
+
+[检索说明](docs/retrieval.md)列出切片、排序与失败分析。下表的 Luna 决策、时延、工具和整场数据来自迁移前的 **v3.2**，v3.3 仅复查失败决策。所有公开面试材料均为合成样本。v4.0 尚未重跑付费模型实验。
 
 | 任务 | 对照与结果 |
 | --- | --- |
@@ -59,7 +65,7 @@
 
 **为什么会读错主题？** [第 94 场](benchmarks/gpt-6-luna/decisions.jsonl#L72)开场时，模型提供了合法的字符串，所指主题却不存在。工具拒绝这次读取。模型重新选取有效主题，取得证据后才获准出题。保留这条失败记录，才能区分“工具能调用”和“参数选对了”。
 
-[完整评测与失败清单](benchmarks/README.md) · [文档切片与 PDF 对照](docs/retrieval.md) · [新版失败回放方案](benchmarks/protocol.md) · [历史模型评测](benchmarks/history.md)
+[完整评测与失败清单](benchmarks/README.md) · [文档切片与 PDF 对照](docs/retrieval.md) · [旧版失败回放方案](benchmarks/protocol.md) · [历史模型评测](benchmarks/history.md)
 
 ## 快速开始
 
@@ -83,7 +89,7 @@ python main.py
 
 浏览器打开 [127.0.0.1:8765](http://127.0.0.1:8765)。再次使用可以运行 `python main.py`，也可在 Windows 使用 `start.cmd` 或在 Linux 使用 `sh start.sh`。用 Ctrl+C 停止本次前台进程。运行 `python main.py --demo` 可在临时数据库走完四轮离线面试、复盘和弱项复练。
 
-**轻量安装**可只安装 `backend/requirements.txt`，跳过权重安装。此时 BM25 与本地 LSA 配合，界面标明实际编码器。BGE 对照数据只适用于完整安装。下载脚本从固定版本获取 [BGE 小型中文模型的 ONNX 量化文件](https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781)，核对文件摘要。模型权重和许可证由对应发布者提供。
+**轻量安装**只需 `backend/requirements.txt` 即可离线练习。接入真实模型请安装根目录的 `requirements.txt`。跳过权重安装时，题库用 BM25 与本地 LSA 检索，界面标明实际编码器。BGE 对照数据只适用于完整安装。下载脚本从固定版本获取 [BGE 小型中文模型的 ONNX 量化文件](https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781)，核对文件摘要。模型权重和许可证由对应发布者提供。
 
 ## 连接模型和工具
 
@@ -102,16 +108,17 @@ python scripts/check.py
 python -m playwright install --only-shell chromium
 python scripts/check_browser.py
 python scripts/verify_live_adapter.py
+python benchmarks/runtime.py
 python benchmarks/score.py
 python benchmarks/study.py
 ```
 
-`check.py` 执行后端测试、Ruff、Prettier 和前端生产构建。浏览器测试用临时工作区跑四轮离线面试、追问反馈、笔记与原话保留、项目检索、逐字稿复盘、网络限流、存储被禁用和窄屏刷新。已装 Chrome 时可设置 `OFFERNOTE_BROWSER=chrome` 并跳过 Chromium 安装。协议测试使用本地模拟服务。设置 `OFFERNOTE_TEST_REDIS` 指向一次性实例可覆盖 Redis 集成测试。
+`check.py` 执行后端测试、Ruff、Prettier 和前端生产构建。浏览器测试用临时工作区跑四轮离线面试、追问反馈、笔记与原话保留、项目检索、逐字稿复盘、网络限流、存储被禁用和窄屏刷新。已装 Chrome 时可设置 `OFFERNOTE_BROWSER=chrome` 并跳过 Chromium 安装。协议测试使用本地模拟服务验证 Chat Completions 和 Responses，故障回放用模拟传输核对已发布的汇总。设置 `OFFERNOTE_TEST_REDIS` 指向一次性实例可覆盖 Redis 集成测试。
 
 开发时让后端监听 8765，另开终端执行 `npm run dev --prefix frontend`。CI 不持有模型密钥，也不发起付费评测。完整对照、失败记录、计价公式和重跑步骤见[评测说明](benchmarks/README.md)。
 
 ## 项目来源
 
-OfferNote 初版由 WBoxian 提交至 [Datawhale Hello-Agents PR #990](https://github.com/datawhalechina/hello-agents/pull/990)。本仓库从作者的 [原始贡献](https://github.com/datawhalechina/hello-agents/tree/0ba03a91a69b36b342850808a2a92fa1c6bed24b/Co-creation-projects/WBoxian-OfferNote) 独立维护。新版本参照 [OfferBuddy](https://github.com/nickhuuu/OfferBuddy) 的面试流程设计，采用本地混合检索与自编题库。
+OfferNote 初版由 WBoxian 提交至 [Datawhale Hello-Agents PR #990](https://github.com/datawhalechina/hello-agents/pull/990)。本仓库从作者的 [原始贡献](https://github.com/datawhalechina/hello-agents/tree/0ba03a91a69b36b342850808a2a92fa1c6bed24b/Co-creation-projects/WBoxian-OfferNote) 独立维护。上游合并记录只对应初版，独立版运行时已移除 HelloAgents 依赖。新版本参照 [OfferBuddy](https://github.com/nickhuuu/OfferBuddy) 的面试流程设计，采用本地混合检索与自编题库。
 
 本仓库中作者的代码和自编数据按 [MIT License](LICENSE) 发布。上游仓库的协议保持不变。依赖、模型和第三方服务适用各自的许可和使用条款。请勿在公开 Issue 中附上个人简历、密钥或真实面试记录。

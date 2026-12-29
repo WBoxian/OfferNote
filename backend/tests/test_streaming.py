@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import demo
+from app.chat_model import OfferChat
 from app.interview import demo_decision
 from app.main import create_app
 from app.streaming import stream_answer
@@ -79,9 +80,8 @@ def setup(tmp_path, monkeypatch):
             streams.append(stream)
             return stream
 
-        return instrument(
-            NS(_client=NS(chat=NS(completions=NS(create=create)), close=lambda: None))
-        )
+        client = NS(chat=NS(completions=NS(create=create)), close=lambda: None)
+        return OfferChat(model="TEST", client=instrument(client))
 
     monkeypatch.setattr(engine, "make_llm", make_llm)
     with TestClient(app) as client:
@@ -176,6 +176,59 @@ def test_stream_without_usage_preserves_unknown(setup):
         e for e in app.state.store.events(wid) if e["stage"] == "demonstration_answer"
     )
     assert usage["tokens"] is None and not usage["usage_complete"]
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_responses_stream_sends_only_text_and_preserves_final_usage(
+    setup, monkeypatch, complete
+):
+    from app.responses import adapt
+
+    _, app, _, _, requests, wid, _ = setup
+    usage = NS(
+        input_tokens=12,
+        output_tokens=5,
+        total_tokens=17,
+        input_tokens_details=NS(cached_tokens=0),
+    )
+    source = FakeStream(
+        [
+            NS(type="response.reasoning_summary_text.delta", delta="must-stay-private"),
+            NS(
+                type="response.output_text.delta",
+                delta="我负责接口开发，提交前检查会话版本并进行幂等校验。",
+            ),
+            NS(
+                type="response.completed" if complete else "response.incomplete",
+                response=NS(usage=usage),
+            ),
+        ]
+    )
+
+    def make_llm():
+        def create(**kwargs):
+            requests.append(kwargs)
+            return source
+
+        client = NS(
+            chat=NS(completions=NS()), responses=NS(create=create), close=lambda: None
+        )
+        adapt(client)
+        return OfferChat(model="mock-codex", client=instrument(client))
+
+    monkeypatch.setattr(app.state.engine, "make_llm", make_llm)
+    events = request_stream(setup)
+    assert requests[0]["store"] is False and requests[0]["stream"] is True
+    assert "must-stay-private" not in str(events)
+    assert source.closed and events[-1]["type"] == ("done" if complete else "error")
+    log = next(
+        e for e in app.state.store.events(wid) if e["stage"] == "demonstration_answer"
+    )
+    assert log["tokens"] == 17 and log["model_requests"] == 1
+    assert (
+        bool(app.state.store.get(wid)["sessions"][-1].get("demonstration_drafts"))
+        == complete
+    )
 
 
 def test_cancelled_stream_closes_client_and_marks_partial_usage(setup):

@@ -82,7 +82,7 @@ def public_settings():
         "protocol": "OpenAI Responses"
         if uses_responses(values["MODEL"])
         else "OpenAI-compatible Chat Completions",
-        "adapter": "HelloAgents 0.2.9 / FunctionCallAgent",
+        "adapter": "LangChain / LangGraph · ReAct",
         "default_mode": "live",
     }
 
